@@ -16,7 +16,7 @@ Użytkownik może zaznaczyć obszar na mapie (narysować poligon), zadać pytani
 
 | Warstwa | Technologia |
 | --- | --- |
-| Backend i API | Python, Django, GeoDjango; Django REST Framework opcjonalnie dla JSON API |
+| Backend i API | Python, Django, GeoDjango, Django REST Framework (główna warstwa API) |
 | Baza przestrzenna | PostgreSQL + PostGIS |
 | Interfejs webowy | Django Templates + HTMX (formularze, czat, panele i wyniki) |
 | Interaktywna mapa | Leaflet + Leaflet.draw i niewielka ilość JavaScript do geometrii/GeoJSON |
@@ -30,10 +30,20 @@ Użytkownik może zaznaczyć obszar na mapie (narysować poligon), zadać pytani
 
 Aplikacja będzie przede wszystkim **server-rendered**: Django renderuje całe strony i fragmenty HTML, a HTMX podmienia je bez pełnego przeładowania. Nie planujemy osobnego SPA ani ciężkiego frameworka JavaScript.
 
-- **HTMX:** wysłanie wiadomości na czacie, historia rozmowy, formularze wyszukiwania, filtry i panel wyników; odpowiedzi serwera jako częściowe szablony HTML.
+- **HTMX:** interakcje interfejsu, formularze, historia rozmowy i panel wyników; odpowiedzi jako fragmenty HTML renderowane przez widoki Django. Widoki HTML korzystają z tej samej warstwy usług co API, bez konieczności wewnętrznych żądań HTTP do DRF.
 - **Leaflet + Leaflet.draw:** przesuwanie mapy, zarządzanie warstwami i rysowanie poligonu; niewielki kod JavaScript wysyła geometrię w GeoJSON i wyświetla wyniki selekcji.
-- **Django:** sesje użytkowników, walidacja, serwisy analiz i renderowanie fragmentów HTML. Dedykowane, autoryzowane endpointy JSON/GeoJSON obsługują geometrię i dane mapowe; DRF pozostaje opcjonalny.
-- **Czat AI:** w MVP zwykłe żądania HTMX ze stanem oczekiwania; streaming odpowiedzi można później dodać przez SSE.
+- **Django + DRF:** DRF jest główną warstwą API do tworzenia i odczytu obiektów, analiz, wyników, historii i wiadomości czatu (JSON/GeoJSON); Django renderuje szablony i fragmenty HTML na potrzeby HTMX. Obie warstwy wywołują wspólne serwisy aplikacyjne, które realizują logikę biznesową i przestrzenną.
+- **PostGIS:** fizycznie przechowuje obiekty i wykonuje zapytania przestrzenne; DRF nie jest magazynem danych, tylko interfejsem do operacji na nich.
+- **Czat AI:** wiadomości i historia mają endpointy DRF; interfejs HTMX może korzystać z widoków Django renderujących fragmenty HTML, które współdzielą serwis czatu z API. Streaming odpowiedzi można później dodać przez SSE.
+
+## Podział odpowiedzialności
+
+- **DRF (API):** autoryzowane endpointy JSON/GeoJSON do zapisywania geometrii, uruchamiania analiz, pobierania wyników, historii i komunikacji czatu.
+- **Django Templates + HTMX (UI):** renderowanie stron i fragmentów HTML, aktualizacja paneli i wiadomości bez pełnego przeładowania. Django korzysta z serwisów bez wykonywania HTTP do własnego DRF.
+- **Leaflet (mapa):** rysowanie i edycja poligonów, wyświetlanie warstw i wyników GeoJSON; wywołuje dedykowane endpointy API.
+- **Serwisy Django (logika):** wspólna warstwa operacji CRUD, analiz PostGIS, uprawnień i obsługi konwersacji; wykorzystywana przez API, widoki HTML i narzędzia MCP.
+- **MCP (narzędzia AI):** ściśle ograniczone operacje GIS przez serwisy, z zaufanym kontekstem użytkownika i bez dowolnego dostępu do SQL.
+- **PostgreSQL/PostGIS (dane):** trwały zapis geometrii, operacji, wyników i wiadomości oraz wykonywanie selekcji przestrzennych.
 
 ## Zakres MVP
 
@@ -43,7 +53,7 @@ Aplikacja będzie przede wszystkim **server-rendered**: Django renderuje całe s
 4. Dane budynków z wybranego obszaru OSM zaimportowane do PostGIS.
 5. Selekcja przestrzenna na podstawie poligonu (np. `ST_Intersects`).
 6. Wyniki jako fragment HTML (HTMX): liczba obiektów i kategorie, oraz GeoJSON do mapy (Leaflet).
-7. Czat z AI wywołującym narzędzia przez MCP.
+7. Czat AI z historią wiadomości przechowywaną w bazie i API DRF, wywołujący narzędzia przez MCP.
 8. Historia analiz i wyników dostępna wyłącznie ich właścicielowi.
 9. Testy uprawnień, API i kluczowych zapytań przestrzennych.
 
@@ -68,7 +78,7 @@ Aplikacja będzie przede wszystkim **server-rendered**: Django renderuje całe s
 5. Model wybiera narzędzie MCP, np. `select_by_polygon`.
 6. Serwer wykonuje **ograniczone uprawnieniami** zapytanie PostGIS.
 7. Narzędzie zwraca statystyki i identyfikator zapisanej selekcji.
-8. Django renderuje odpowiedź AI i panel wyników jako fragmenty HTML podmieniane przez HTMX, a Leaflet wyświetla obiekty na mapie.
+8. Warstwa serwisowa zapisuje odpowiedź AI i wynik; widok Django renderuje fragmenty HTML dla HTMX, a Leaflet pobiera GeoJSON z autoryzowanego API DRF i wyświetla obiekty na mapie.
 
 ## Bezpieczeństwo i izolacja danych
 
