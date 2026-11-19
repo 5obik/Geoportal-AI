@@ -20,7 +20,7 @@ Użytkownik może zaznaczyć obszar na mapie (narysować poligon), zadać pytani
 | Baza przestrzenna | PostgreSQL + PostGIS |
 | Interfejs webowy | Django Templates + HTMX (formularze, czat, panele i wyniki) |
 | Interaktywna mapa | Leaflet + Leaflet.draw i niewielka ilość JavaScript do geometrii/GeoJSON |
-| AI | LLM obsługujący wywoływanie narzędzi |
+| AI / inferencja | **Ollama** (domyślnie, lokalny LLM z tool calling); **vLLM** jako alternatywny backend |
 | Narzędzia AI | MCP (np. FastMCP), operacje GIS realizowane przez backend |
 | Źródła danych | OpenStreetMap (OSM), potencjalnie BDOT10k |
 | Testowanie | pytest, pytest-django |
@@ -35,6 +35,7 @@ Aplikacja będzie przede wszystkim **server-rendered**: Django renderuje całe s
 - **Django + DRF:** DRF jest główną warstwą API do tworzenia i odczytu obiektów, analiz, wyników, historii i wiadomości czatu (JSON/GeoJSON); Django renderuje szablony i fragmenty HTML na potrzeby HTMX. Obie warstwy wywołują wspólne serwisy aplikacyjne, które realizują logikę biznesową i przestrzenną.
 - **PostGIS:** fizycznie przechowuje obiekty i wykonuje zapytania przestrzenne; DRF nie jest magazynem danych, tylko interfejsem do operacji na nich.
 - **Czat AI:** wiadomości i historia mają endpointy DRF; interfejs HTMX może korzystać z widoków Django renderujących fragmenty HTML, które współdzielą serwis czatu z API. Streaming odpowiedzi można później dodać przez SSE.
+- **Inferencja:** lokalna Ollama jako domyślny serwer modelu. Adapter LLM izoluje backend aplikacji od API dostawcy; opcjonalnie będzie można podłączyć vLLM bez zmiany serwisów domenowych ani narzędzi MCP.
 
 ## Podział odpowiedzialności
 
@@ -43,7 +44,24 @@ Aplikacja będzie przede wszystkim **server-rendered**: Django renderuje całe s
 - **Leaflet (mapa):** rysowanie i edycja poligonów, wyświetlanie warstw i wyników GeoJSON; wywołuje dedykowane endpointy API.
 - **Serwisy Django (logika):** wspólna warstwa operacji CRUD, analiz PostGIS, uprawnień i obsługi konwersacji; wykorzystywana przez API, widoki HTML i narzędzia MCP.
 - **MCP (narzędzia AI):** ściśle ograniczone operacje GIS przez serwisy, z zaufanym kontekstem użytkownika i bez dowolnego dostępu do SQL.
+- **Adapter LLM:** wywołuje lokalny model przez Ollama API, przekazuje mu definicje narzędzi, obsługuje wywołania i wyniki MCP; oddziela API modelu od protokołu MCP. vLLM jest opcjonalnym zamiennikiem silnika inferencji.
 - **PostgreSQL/PostGIS (dane):** trwały zapis geometrii, operacji, wyników i wiadomości oraz wykonywanie selekcji przestrzennych.
+
+## Lokalne modele językowe (Ollama / vLLM)
+
+W MVP domyślnym środowiskiem inferencji jest **Ollama**. Model powinien obsługiwać wywoływanie narzędzi (tool calling) i zwracanie odpowiedzi po polsku. **Konkretny model zostanie wybrany po testach jakości**, szczególnie poprawnego doboru narzędzi GIS, argumentów, obsługi wyników i wydajności na docelowym sprzęcie.
+
+Przykładowa konfiguracja (docelowo przez zmienne środowiskowe):
+
+```dotenv
+LLM_BACKEND=ollama
+OLLAMA_BASE_URL=http://ollama:11434
+OLLAMA_MODEL=<model-with-tool-calling>
+```
+
+W przypadku uruchomienia Ollama poza siecią Docker adres usługi trzeba odpowiednio zmienić. Model i Ollama nie są serwerem MCP: **aplikacja Django orkiestruje wywołanie modelu i narzędzi MCP**. Nie należy pozwalać modelowi na bezpośredni dostęp do bazy ani nieograniczoną pętlę wywołań narzędzi.
+
+Dodatkowe założenia: limity liczby tool calls i czasu wykonywania, rejestrowanie operacji, timeouty, obsługa błędów i testy na stałych scenariuszach GIS. vLLM pozostaje alternatywą na przyszłość, a nie obowiązkową zależnością MVP.
 
 ## Zakres MVP
 
