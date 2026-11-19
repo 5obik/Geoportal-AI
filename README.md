@@ -23,7 +23,10 @@ Użytkownik może zaznaczyć obszar na mapie (narysować poligon), zadać pytani
 | AI / inferencja | **Ollama** (domyślnie, lokalny LLM z tool calling); **vLLM** jako alternatywny backend |
 | Narzędzia AI | MCP (np. FastMCP), operacje GIS realizowane przez backend |
 | Źródła danych | OpenStreetMap (OSM), potencjalnie BDOT10k |
-| Testowanie | pytest, pytest-django |
+| Środowisko i zależności | **uv** (`pyproject.toml`, `uv.lock`) |
+| Jakość kodu | **Ruff** (lint + format), opcjonalnie pre-commit |
+| Testowanie | **pytest**, pytest-django, pytest-cov; testy jednostkowe i integracyjne |
+| CI/CD | **GitHub Actions**: lint, format check, testy, migracje; później wdrożenie |
 | Uruchomienie | Docker Compose |
 
 ## Podejście do frontendu: HTMX + Leaflet
@@ -73,7 +76,8 @@ Dodatkowe założenia: limity liczby tool calls i czasu wykonywania, rejestrowan
 6. Wyniki jako fragment HTML (HTMX): liczba obiektów i kategorie, oraz GeoJSON do mapy (Leaflet).
 7. Czat AI z historią wiadomości przechowywaną w bazie i API DRF, wywołujący narzędzia przez MCP.
 8. Historia analiz i wyników dostępna wyłącznie ich właścicielowi.
-9. Testy uprawnień, API i kluczowych zapytań przestrzennych.
+9. Testy jednostkowe w pytest oraz testy integracyjne uprawnień, API i kluczowych zapytań przestrzennych.
+10. Automatyczna weryfikacja jakości i testów przez GitHub Actions.
 
 ## Proponowane narzędzia MCP
 
@@ -121,6 +125,45 @@ Geometrie przesyłane przez interfejs mapowy (typowo GeoJSON w WGS84, EPSG:4326)
 - Kolejki zadań Redis/RQ dla kosztownych analiz.
 - Eksport GeoJSON/CSV.
 - Monitoring narzędzi AI, limity kosztów i ewaluacja poprawności odpowiedzi.
+
+## Środowisko, jakość i CI/CD — wymagania obowiązkowe
+
+Projekt będzie zarządzany przez **uv** z deklaracją zależności w `pyproject.toml` i wersjonowanym `uv.lock`. Ruff odpowiada za linting i formatowanie, a pytest za testy automatyczne. Używamy identycznych poleceń lokalnie i w GitHub Actions.
+
+Planowane polecenia deweloperskie po dodaniu konfiguracji:
+
+```bash
+uv sync --locked --group dev
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+```
+
+### Strategia testów
+
+- **Testy jednostkowe (obowiązkowe):** czyste funkcje GIS i walidacja danych wejściowych (np. poprawność GeoJSON, ograniczenia parametrów, wybór warstwy, format podsumowania selekcji); mockowanie klientów LLM/MCP bez realnych wywołań sieciowych.
+- **Testy integracyjne z PostgreSQL/PostGIS:** rzeczywiste zapytania przestrzenne, geometrie, transakcje i zapis wyników. Nie zastępujemy ich SQLite, ponieważ nie odwzorowuje PostGIS.
+- **Testy API z pytest-django/DRF:** serializery, autentykacja i izolacja danych (użytkownik B nie może pobrać ani zmienić obszaru, analizy, wyniku lub historii użytkownika A).
+- **Testy narzędzi MCP:** poprawne kontrakty parametrów i odpowiedzi, limity oraz odmowa dostępu do zasobów innych użytkowników.
+- **Testy czatu:** zapis i pobieranie wiadomości, poprawna orkiestracja narzędzi i obsługa awarii Ollama; model lokalny nie jest wymagany do standardowego przebiegu CI.
+
+### Planowany pipeline GitHub Actions
+
+1. **Trigger:** push i pull request na `main`.
+2. **Setup:** Python, uv oraz odtwarzalne zależności z `uv.lock`.
+3. **Ruff:** `ruff check` i `ruff format --check`.
+4. **Testy jednostkowe:** szybkie, bez bazy i sieci.
+5. **Testy integracyjne:** osobna usługa PostgreSQL z PostGIS i migracje Django.
+6. **Raport:** wynik pytest i coverage; niespełnienie wymagań blokuje merge poprzez wymagane status checks w ustawieniach ochrony gałęzi.
+7. **CD (etap późniejszy):** budowa obrazu Docker i wdrożenie do docelowego środowiska po określeniu serwera; nie wdrażamy automatycznie bez testów.
+
+### Zasady współpracy
+
+- Pracujemy na gałęziach funkcjonalnych, zmiany wprowadzamy przez pull request.
+- Każda funkcjonalność istotna biznesowo powinna mieć odpowiednie testy.
+- W CI nie używamy prawdziwych kluczy do modeli AI ani nie pobieramy dużych zbiorów OSM/BDOT10k.
+- Testy korzystają z małych, deterministycznych zestawów geometrii.
+- Stan wdrożenia, raporty błędów i wydajność analiz będą monitorowane w kolejnych etapach.
 
 ## Kryterium sukcesu MVP
 
