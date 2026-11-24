@@ -1,0 +1,14 @@
+.git
+.venv
+.env
+__pycache__
+*.py[cod]
+*.sqlite3
+.pytest_cache
+.ruff_cache
+htmlcov
+.coverage
+AIPER1-notatki
+*.osm.pbf
+*.gpkg
+data/osm

@@ -59,8 +59,11 @@ cover/
 # Django stuff:
 *.log
 local_settings.py
+*.sqlite3
 db.sqlite3
 db.sqlite3-journal
+/staticfiles/
+/media/
 
 # Flask stuff:
 instance/
@@ -151,6 +154,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -221,3 +226,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Notatki z kursu (tylko lokalnie)
+/AIPER1-notatki/
+
+# Edytory i system
+.DS_Store
+Thumbs.db
+
+# Surowe dane GIS (duże pliki lokalne)
+*.osm.pbf
+*.gpkg
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+*.qpj
+/data/osm/

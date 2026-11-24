@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-unit-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system GIS libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdal-bin libgdal-dev libgeos-dev libproj-dev libsqlite3-mod-spatialite
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Run unit tests (without PostGIS)
+        env:
+          USE_POSTGIS: "false"
+          DJANGO_SECRET_KEY: "ci-test-secret-key"
+        run: uv run pytest -m "not integration"
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: geoportal
+          POSTGRES_USER: geoportal
+          POSTGRES_PASSWORD: geoportal
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U geoportal -d geoportal"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system GIS libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdal-bin libgdal-dev libgeos-dev libproj-dev
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Run migrations and PostGIS tests
+        env:
+          USE_POSTGIS: "true"
+          POSTGRES_DB: geoportal
+          POSTGRES_USER: geoportal
+          POSTGRES_PASSWORD: geoportal
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: "5432"
+          DJANGO_SECRET_KEY: "ci-test-secret-key"
+        run: |
+          uv run python backend/manage.py migrate --noinput
+          uv run pytest

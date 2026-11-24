@@ -1,0 +1,63 @@
+version: "3.8"
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-geoportal}
+      POSTGRES_USER: ${POSTGRES_USER:-geoportal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geoportal}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-geoportal} -d ${POSTGRES_DB:-geoportal}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    env_file:
+      - .env
+    network_mode: host
+    environment:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      USE_POSTGIS: "true"
+      OLLAMA_BASE_URL: http://127.0.0.1:11434
+      MCP_MODE: http
+      MCP_SERVER_URL: http://127.0.0.1:8001/mcp
+    volumes:
+      - .:/app
+      - /app/.venv
+    depends_on:
+      - db
+      - mcp
+    command: >
+      sh -c "uv run --no-sync python backend/manage.py migrate --noinput &&
+             uv run --no-sync python backend/manage.py runserver 0.0.0.0:8000"
+
+  mcp:
+    build: .
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      USE_POSTGIS: "true"
+      MCP_SERVER_HOST: "0.0.0.0"
+      MCP_SERVER_PORT: "8001"
+      MCP_TRANSPORT: "streamable-http"
+    ports:
+      - "8001:8001"
+    volumes:
+      - .:/app
+      - /app/.venv
+    depends_on:
+      - db
+    command: uv run --no-sync python -m mcp_server.server
+
+volumes:
+  postgis_data:
