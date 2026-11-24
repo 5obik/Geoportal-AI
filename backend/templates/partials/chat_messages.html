@@ -1,0 +1,51 @@
+{% load chat_formatting %}
+{% if chat_messages %}
+    {% for msg in chat_messages %}
+        <div class="chat-bubble chat-bubble-{{ msg.role }}">
+            <div class="chat-role">
+                {% if msg.role == "user" %}Ty{% else %}Asystent GIS{% endif %}
+            </div>
+            <div class="chat-content">{{ msg.content|render_chat_content }}</div>
+            {% if msg.selection_id %}
+                <div class="chat-actions">
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-xs"
+                        onclick="window.geoportalMap && window.geoportalMap.showSelection({{ msg.selection_id }})"
+                    >
+                        Pokaż selekcję na mapie (#{{ msg.selection_id }})
+                    </button>
+                </div>
+            {% endif %}
+        </div>
+    {% endfor %}
+{% else %}
+    <div class="chat-welcome-card">
+        <div class="chat-welcome-title">Co potrafi Asystent GIS?</div>
+        <p class="chat-welcome-subtitle">
+            Narysuj lub wybierz obszar na mapie i zadaj pytanie w języku polskim.
+            Korzystam z danych BDOT10k oraz adresów PRG:
+        </p>
+        <ul class="chat-welcome-list">
+            <li><strong>Selekcja i statystyki zabudowy</strong> — zaznaczenie budynków na mapie i rozkład typów.</li>
+            <li><strong>Wyszukiwanie obiektów i miejsc (POI)</strong> — nazwy, funkcje, kondygnacje i adresy PRG.</li>
+            <li><strong>Zliczanie budynków</strong> — dokładna liczba obiektów w obszarze lub zapisanej selekcji.</li>
+            <li><strong>Podsumowanie selekcji</strong> — powrót do wcześniejszego zaznaczenia na mapie.</li>
+            <li><strong>Pomiar powierzchni</strong> — wynik w m² i ha w układzie EPSG:2180.</li>
+        </ul>
+        <div class="chat-quick-prompts" aria-label="Przykładowe pytania do asystenta">
+            <button type="button" class="quick-prompt-btn" data-prompt="Jakie masz narzędzia?">
+                Jakie masz narzędzia?
+            </button>
+            <button type="button" class="quick-prompt-btn" data-prompt="Podsumuj budynki w tym obszarze.">
+                Podsumuj budynki
+            </button>
+            <button type="button" class="quick-prompt-btn" data-prompt="Co ciekawego znajduje się w tym obszarze?">
+                Co jest w obszarze?
+            </button>
+            <button type="button" class="quick-prompt-btn" data-prompt="Jaka jest powierzchnia tego obszaru?">
+                Oblicz powierzchnię
+            </button>
+        </div>
+    </div>
+{% endif %}

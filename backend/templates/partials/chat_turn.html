@@ -1,0 +1,23 @@
+{% load chat_formatting %}
+{% for msg in messages_pair %}
+    <div
+        class="chat-bubble chat-bubble-{{ msg.role }}"
+        {% if msg.selection_id %}data-selection-id="{{ msg.selection_id }}"{% endif %}
+    >
+        <div class="chat-role">
+            {% if msg.role == "user" %}Ty{% else %}Asystent GIS{% endif %}
+        </div>
+        <div class="chat-content">{{ msg.content|render_chat_content }}</div>
+        {% if msg.selection_id %}
+            <div class="chat-actions">
+                <button
+                    type="button"
+                    class="btn btn-secondary btn-xs"
+                    onclick="window.geoportalMap && window.geoportalMap.showSelection({{ msg.selection_id }})"
+                >
+                    Pokaż selekcję na mapie (#{{ msg.selection_id }})
+                </button>
+            </div>
+        {% endif %}
+    </div>
+{% endfor %}
