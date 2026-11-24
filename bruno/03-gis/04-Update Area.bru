@@ -1,0 +1,29 @@
+meta {
+  name: Update Area
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/api/gis/areas/{{areaId}}/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Zaktualizowany obszar Bruno",
+    "description": "Zmieniona nazwa i opis obszaru"
+  }
+}
+
+tests {
+  test("Aktualizuje nazwę lub geometrię obszaru", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().name).to.equal("Zaktualizowany obszar Bruno");
+  });
+}
+
+docs {
+  Częściowo aktualizuje obszar (`name`, `description` lub opcjonalnie `geometry`) dla `{{areaId}}`.
+}

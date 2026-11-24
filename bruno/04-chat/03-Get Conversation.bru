@@ -1,0 +1,23 @@
+meta {
+  name: Get Conversation
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/chat/conversations/{{conversationId}}/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Zwraca szczegóły wybranej konwersacji", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().id).to.be.a("number");
+    expect(res.getBody().messages).to.be.an("array");
+  });
+}
+
+docs {
+  Pobiera pełną historię wiadomości dla konwersacji `{{conversationId}}`.
+}

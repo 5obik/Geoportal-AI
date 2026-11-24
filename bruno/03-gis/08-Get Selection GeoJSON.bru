@@ -1,0 +1,23 @@
+meta {
+  name: Get Selection GeoJSON
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/api/gis/selections/{{selectionId}}/geojson/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Zwraca FeatureCollection GeoJSON dla selekcji", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().type).to.equal("FeatureCollection");
+    expect(res.getBody().features).to.be.an("array");
+  });
+}
+
+docs {
+  Zwraca geometrię i atrybuty obiektów zapisanej selekcji `{{selectionId}}` w formacie GeoJSON `FeatureCollection`.
+}

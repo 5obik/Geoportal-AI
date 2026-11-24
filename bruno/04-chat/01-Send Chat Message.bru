@@ -1,0 +1,42 @@
+meta {
+  name: Send Chat Message
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/chat/send/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "message": "Jakie typy obiektów znajdują się w tym obszarze?",
+    "area_id": {{areaId}}
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    const data = res.getBody();
+    if (data && data.conversation_id) {
+      bru.setVar("conversationId", data.conversation_id);
+    }
+    if (data && data.assistant_message && data.assistant_message.selection) {
+      bru.setVar("selectionId", data.assistant_message.selection);
+    }
+  }
+}
+
+tests {
+  test("Zwraca odpowiedź asystenta GIS", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().conversation_id).to.be.a("number");
+    expect(res.getBody().assistant_message.content).to.be.a("string");
+  });
+}
+
+docs {
+  Wysyła pytanie w języku naturalnym do Asystenta GIS (Bielik + narzędzia MCP) w kontekście obszaru `{{areaId}}`. Automatycznie aktualizuje `{{conversationId}}` oraz `{{selectionId}}`.
+}

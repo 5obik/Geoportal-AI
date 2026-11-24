@@ -1,0 +1,21 @@
+meta {
+  name: Delete Area
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{baseUrl}}/api/gis/areas/{{areaId}}/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Usuwa wybrany obszar", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  Usuwa obszar użytkownika o identyfikatorze `{{areaId}}` (204 No Content).
+}

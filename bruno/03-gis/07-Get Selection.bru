@@ -1,0 +1,22 @@
+meta {
+  name: Get Selection
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/gis/selections/{{selectionId}}/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Zwraca szczegóły selekcji", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().id).to.be.a("number");
+  });
+}
+
+docs {
+  Pobiera metadane i statystyki zapisanej selekcji `{{selectionId}}`.
+}

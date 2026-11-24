@@ -1,0 +1,37 @@
+meta {
+  name: Refresh JWT Token
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/accounts/token/refresh/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "refresh": "{{refreshToken}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    const data = res.getBody();
+    if (data && data.access) {
+      bru.setVar("accessToken", data.access);
+    }
+  }
+}
+
+tests {
+  test("Odświeża access token", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().access).to.be.a("string");
+  });
+}
+
+docs {
+  Odświeża token dostępowy JWT przy użyciu `{{refreshToken}}` i aktualizuje `{{accessToken}}`.
+}
