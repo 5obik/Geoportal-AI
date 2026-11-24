@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}Rejestracja — Geoportal AI{% endblock %}
+
+{% block body %}
+<main class="auth-page">
+    <section class="auth-card">
+        <h1>Utwórz konto</h1>
+        <p class="auth-subtitle">Twoje obszary na mapie i historia analiz są przypisane wyłącznie do Ciebie.</p>
+
+        <form method="post" class="auth-form">
+            {% csrf_token %}
+            {% for field in form %}
+                <div class="form-field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.name == "password1" %}
+                        <div
+                            id="password-strength-warning"
+                            class="alert-warning{% if not form.password_warnings %} hidden{% endif %}"
+                            role="status"
+                        >
+                            {% if form.password_warnings %}
+                                Uwaga: hasło jest proste ({{ form.password_warnings|join:" " }}). Możesz mimo to utworzyć konto.
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                    {% if field.errors %}
+                        <small class="field-error">{{ field.errors|striptags }}</small>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            <button type="submit" class="btn btn-primary btn-block">Zarejestruj się</button>
+        </form>
+
+        <p class="auth-footer">
+            Masz już konto? <a href="{% url 'accounts_web:login' %}">Zaloguj się</a>
+        </p>
+    </section>
+</main>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function () {
+        const pwdInput = document.getElementById("id_password1");
+        const userInput = document.getElementById("id_username");
+        const warningBox = document.getElementById("password-strength-warning");
+        if (!pwdInput || !warningBox) return;
+
+        const commonPasswords = new Set([
+            "1234", "12345", "123456", "12345678", "111111", "000000",
+            "haslo", "password", "admin", "qwerty", "test", "geoportal"
+        ]);
+
+        function updateWarning() {
+            const pwd = pwdInput.value || "";
+            if (!pwd) {
+                warningBox.textContent = "";
+                warningBox.classList.add("hidden");
+                return;
+            }
+            const reasons = [];
+            if (pwd.length < 8) {
+                reasons.push("ma mniej niż 8 znaków");
+            }
+            if (/^\d+$/.test(pwd)) {
+                reasons.push("składa się wyłącznie z cyfr");
+            }
+            const username = (userInput ? userInput.value : "").trim().toLowerCase();
+            if (username && pwd.toLowerCase().includes(username)) {
+                reasons.push("jest zbyt podobne do nazwy użytkownika");
+            }
+            if (commonPasswords.has(pwd.toLowerCase())) {
+                reasons.push("jest bardzo popularne");
+            }
+
+            if (reasons.length > 0) {
+                warningBox.textContent =
+                    "Uwaga: hasło jest proste (" + reasons.join(", ") +
+                    "). Możesz jednak mimo to utworzyć konto.";
+                warningBox.classList.remove("hidden");
+            } else {
+                warningBox.textContent = "";
+                warningBox.classList.add("hidden");
+            }
+        }
+
+        pwdInput.addEventListener("input", updateWarning);
+        if (userInput) userInput.addEventListener("input", updateWarning);
+    })();
+</script>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Logowanie — Geoportal AI{% endblock %}
+
+{% block body %}
+<main class="auth-page">
+    <section class="auth-card">
+        <h1>Geoportal AI</h1>
+        <p class="auth-subtitle">Zaloguj się, aby rysować obszary i analizować dane GIS.</p>
+
+        {% if messages %}
+            {% for message in messages %}
+                <div class="alert alert-warning">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+
+        {% if form.errors %}
+            <div class="alert alert-error">Nieprawidłowa nazwa użytkownika lub hasło.</div>
+        {% endif %}
+
+        <form method="post" class="auth-form">
+            {% csrf_token %}
+            <div class="form-field">
+                <label for="id_username">Nazwa użytkownika</label>
+                {{ form.username }}
+            </div>
+            <div class="form-field">
+                <label for="id_password">Hasło</label>
+                {{ form.password }}
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Zaloguj się</button>
+        </form>
+
+        <p class="auth-footer">
+            Nie masz jeszcze konta? <a href="{% url 'accounts_web:register' %}">Zarejestruj się</a>
+        </p>
+    </section>
+</main>
+{% endblock %}
