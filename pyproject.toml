@@ -13,6 +13,7 @@ dependencies = [
     "osmium>=4.3.2",
     "psycopg[binary]>=3.2.3",
     "pydantic>=2.10.0",
+    "pydantic-ai-slim[openai]>=2.73.0",
     "python-dotenv>=1.0.1",
 ]
 

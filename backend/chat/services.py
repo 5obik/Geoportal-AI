@@ -553,10 +553,11 @@ def record_chat_turn(
     area_id: int | None = None,
     llm_client: LLMClient | None = None,
     mcp_bridge: MCPToolBridge | None = None,
+    agent_model: Any = None,
 ) -> tuple[Conversation, ChatMessage, ChatMessage]:
-    """Zapisuje pytanie użytkownika, prowadzi ograniczoną pętlę LLM <-> MCP i zapisuje odpowiedź.
+    """Zapisuje pytanie użytkownika, uruchamia agenta Pydantic AI <-> MCP i zapisuje odpowiedź.
 
-    Persist user turn, run bounded LLM + MCP tool loop, and persist assistant reply.
+    Persist user turn, run Pydantic AI GIS agent + MCP tool loop, and persist assistant reply.
     """
     conversation = get_or_create_active_conversation(user, area_id=area_id)
     history = _build_history_messages(conversation)
@@ -567,8 +568,29 @@ def record_chat_turn(
         content=message_text.strip(),
     )
 
-    client = llm_client or build_default_llm_client()
     bridge = mcp_bridge or MCPToolBridge()
+    if llm_client is None:
+        from chat.agent import run_gis_agent_turn
+
+        reply_text, executed_tools, latest_selection_id = run_gis_agent_turn(
+            user=user,
+            conversation=conversation,
+            message_text=user_msg.content,
+            history=history,
+            prior_selection_id=prior_selection_id,
+            bridge=bridge,
+            model=agent_model,
+        )
+        assistant_msg = ChatMessage.objects.create(
+            conversation=conversation,
+            selection_id=latest_selection_id,
+            role=ChatMessage.Role.ASSISTANT,
+            content=reply_text,
+            tool_calls_json=executed_tools,
+        )
+        return conversation, user_msg, assistant_msg
+
+    client = llm_client
     max_rounds = int(getattr(settings, "MAX_TOOL_CALL_ROUNDS", 5))
 
     is_capability = _is_capability_question(user_msg.content)
