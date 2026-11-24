@@ -185,11 +185,13 @@ def test_workspace_html_and_chat_partials(client, user) -> None:
     assert "Co potrafi Asystent GIS?" in content
     assert "Jakie masz narzędzia?" in content
 
-    fake_llm = MagicMock()
-    fake_llm.chat_with_tools.return_value = {
-        "message": {"role": "assistant", "content": "**Wybierz obszar** na mapie."}
-    }
-    with patch("chat.services.build_default_llm_client", return_value=fake_llm):
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    fake_model = FunctionModel(
+        lambda messages, info: ModelResponse(parts=[TextPart("**Wybierz obszar** na mapie.")])
+    )
+    with patch("chat.agent.build_default_pydantic_model", return_value=fake_model):
         chat_resp = client.post("/chat/partials/send/", {"message": "Ile budynków?"})
     assert chat_resp.status_code == 200
     body = chat_resp.content.decode("utf-8")

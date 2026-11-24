@@ -2,7 +2,7 @@
 
 **Projekt zaliczeniowy — AI Python Engineer (AIPER1)**
 
-Geoportal AI to aplikacja webowa GIS łącząca **GeoDjango**, **PostgreSQL/PostGIS**, interaktywną mapę **Leaflet + HTMX**, serwer **Model Context Protocol (MCP / FastMCP)** oraz lokalny model językowy (**Ollama** z *tool calling*).
+Geoportal AI to aplikacja webowa GIS łącząca **GeoDjango**, **PostgreSQL/PostGIS**, interaktywną mapę **Leaflet + HTMX**, agenta **Pydantic AI**, serwer **Model Context Protocol (MCP / FastMCP)** oraz lokalny model językowy (**Ollama** z *tool calling*).
 
 > **Status:** zaimplementowane MVP z działającym stosem Docker Compose (`db`, `web`, `mcp`), pełnym importem danych BDOT10k + PRG dla Warszawy, czatem AI sterującym analizami PostGIS oraz pipeline'em CI w GitHub Actions.
 
@@ -88,7 +88,7 @@ sequenceDiagram
 | Baza przestrzenna | PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4` w [compose.yaml](compose.yaml)) |
 | Interfejs webowy | Django Templates + HTMX ([backend/templates/](backend/templates/)) |
 | Interaktywna mapa | Leaflet + Leaflet.draw ([backend/static/js/map.js](backend/static/js/map.js)), domyślny podkład **Ortofotomapa WMTS (Geoportal/GUGiK)** + OpenStreetMap/CARTO |
-| AI / inferencja | **Ollama** (`bielik-4.5b-tools` z [Modelfile.bielik](Modelfile.bielik), `num_ctx=8192`, `temperature=0`, `tool_calls`) izolowana adapterem LLM ([backend/chat/llm/ollama.py](backend/chat/llm/ollama.py)) |
+| AI / orkiestracja | **Pydantic AI** ([backend/chat/agent.py](backend/chat/agent.py)) z `OllamaProvider` + **Ollama** (`bielik-4.5b-tools` z [Modelfile.bielik](Modelfile.bielik), `num_ctx=8192`, `temperature=0`, `tool_calls`) |
 | Narzędzia GIS dla AI | **FastMCP** (`streamable-http` na porcie `8001` + automatyczny fallback `inprocess`) ([mcp_server/](mcp_server/)) |
 | Źródła danych | BDOT10k dla Warszawy (`data/BDOT/`) + punkty adresowe PRG (`data/PRG_PunktyAdresowe_1465.shp`) |
 | Jakość i testy | **uv** (`pyproject.toml`, `uv.lock`), **Ruff** (lint + format), **pytest** / pytest-django |
@@ -98,7 +98,7 @@ sequenceDiagram
 
 - `backend/accounts/` — rejestracja, logowanie z 10-minutową sesją (`SESSION_COOKIE_AGE=600`), usuwanie konta wraz ze wszystkimi danymi (`CASCADE` i czyszczenie w DB) oraz JWT (`/api/accounts/`).
 - `backend/gis/` — modele przestrzenne dziedziczące po `OTObiektTopograficzny`, serwisy PostGIS ([services.py](backend/gis/services.py)), polecenia importu (`import_gpkg`, `import_prg`, `import_places`), proxy kafelków OSM i API DRF.
-- `backend/chat/` — konwersacje powiązane z obszarem użytkownika, pętla orkiestracji LLM <-> MCP z mechanizmem wymuszania wywołań narzędzi (`_should_nudge_for_tool_call`), audyt `ToolExecutionLog` i widoki HTMX.
+- `backend/chat/` — konwersacje powiązane z obszarem użytkownika, agent **Pydantic AI** ([agent.py](backend/chat/agent.py)) z typowanymi narzędziami `@gis_agent.tool`, limitami `UsageLimits`, mechanizmem wymuszania wywołań narzędzi i audytem `ToolExecutionLog` oraz widoki HTMX.
 - `mcp_server/` — serwer FastMCP (`geoportal-gis`), walidacja nagłówków `X-MCP-Internal-Token` i `X-User-Id`, schematy Pydantic oraz definicje 5 narzędzi i zasobu `gis://layers`.
 - `docs/database_model.md` — dokumentacja modelu danych (diagram klas UML z `OT_ObiektTopograficzny` oraz diagram ER PostGIS).
 - `tests/` — testy jednostkowe i integracyjne (accounts, API GIS, MCP, orkiestrator czatu, helpery importu).

@@ -1185,3 +1185,282 @@ def test_orchestrator_redirects_height_question_from_count_to_search(monkeypatch
         arguments={"area_id": 29, "sort_by": "levels_desc", "limit": 1},
     )
     assert "Szkoła Podstawowa nr 65" in assistant_msg.content
+
+
+def test_build_default_pydantic_model_configures_ollama_provider(settings) -> None:
+    """Sprawdza konfigurację modelu Pydantic AI (OpenAIChatModel + OllamaProvider + /v1).
+
+    Verify build_default_pydantic_model configures OpenAIChatModel with OllamaProvider /v1.
+    """
+    from pydantic_ai.models.openai import OpenAIChatModel
+
+    from chat.agent import _ollama_openai_base_url, build_default_pydantic_model
+
+    assert _ollama_openai_base_url("http://127.0.0.1:11434") == "http://127.0.0.1:11434/v1"
+    assert _ollama_openai_base_url("http://localhost:11434/v1") == "http://localhost:11434/v1"
+
+    settings.OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+    settings.OLLAMA_MODEL = "bielik-4.5b-tools"
+    settings.OLLAMA_NUM_CTX = 8192
+    model = build_default_pydantic_model()
+    assert isinstance(model, OpenAIChatModel)
+    assert model.model_name == "bielik-4.5b-tools"
+    assert model.settings["extra_body"] == {"options": {"num_ctx": 8192}}
+
+
+def test_pydantic_ai_agent_executes_tool_aliases_and_skips_capability_tools(monkeypatch) -> None:
+    """Sprawdza orkiestrację agenta Pydantic AI z aliasami narzędzi i bramkowaniem pytań.
+
+    Verify Pydantic AI agent orchestration, alias tolerance, and capability tool gating.
+    """
+    from types import SimpleNamespace
+
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from chat.services import record_chat_turn as run_turn
+
+    class FakeMgr:
+        """Minimalna atrapa menedżera ORM dla testów agenta Pydantic AI.
+
+        Minimal mock ORM manager for Pydantic AI agent orchestration tests.
+        """
+
+        def filter(self, **kwargs):
+            """Zwraca samego siebie w łańcuchu zapytań.
+
+            Return self for chained QuerySet filtering.
+            """
+            return self
+
+        def order_by(self, *args):
+            """Zwraca samego siebie bez sortowania.
+
+            Return self without ordering.
+            """
+            return self
+
+        def __getitem__(self, item):
+            """Zwraca pustą historię czatu.
+
+            Return empty chat history.
+            """
+            return []
+
+        def first(self):
+            """Zwraca brak wcześniejszej selekcji.
+
+            Return None indicating no prior selection exists.
+            """
+            return None
+
+        def create(self, **kwargs):
+            """Zwraca prosty obiekt zastępczy utworzonego rekordu.
+
+            Return a SimpleNamespace stub representing the created row.
+            """
+            return SimpleNamespace(**kwargs)
+
+    area = SimpleNamespace(id=29, name="Obszar 3", area_m2=29000.0)
+    conv = SimpleNamespace(id=77, area=area, messages=FakeMgr())
+    bridge = MagicMock(spec=MCPToolBridge)
+    bridge.call_tool.return_value = {
+        "selection_id": 88,
+        "total_count": 9,
+        "matched_samples": [
+            {
+                "name": "Szkoła Podstawowa nr 65",
+                "building_type": "szkoła podstawowa",
+                "levels": 4,
+                "addresses": ["ulica Mścisławska 1, 01-647 Warszawa"],
+            }
+        ],
+    }
+
+    monkeypatch.setattr(
+        "chat.services.get_or_create_active_conversation", lambda u, area_id=None: conv
+    )
+    monkeypatch.setattr("chat.services.ChatMessage.objects", FakeMgr())
+    monkeypatch.setattr("chat.services.ToolExecutionLog.objects", FakeMgr())
+
+    seen_schemas: list[list[str]] = []
+    calls = 0
+
+    def height_fn(messages, info):
+        """Symuluje wywołanie search_features z aliasami i odbiór końcowej odpowiedzi.
+
+        Simulate search_features call with LLM aliases followed by final text summary.
+        """
+        nonlocal calls
+        calls += 1
+        seen_schemas.append([t.name for t in info.function_tools])
+        if calls == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "search_features",
+                        {"area_id": 29, "layers": "buildings", "sorted_by": None},
+                    )
+                ]
+            )
+        return ModelResponse(
+            parts=[
+                TextPart("Najwyższy budynek to Szkoła Podstawowa nr 65 przy ul. Mścisławskiej 1.")
+            ]
+        )
+
+    _, _, assistant_msg = run_turn(
+        user=SimpleNamespace(id=1),
+        message_text="jaki jest adres najwyższego budynku",
+        area_id=29,
+        mcp_bridge=bridge,
+        agent_model=FunctionModel(height_fn),
+    )
+    assert seen_schemas[0] == ["search_features"]
+    assert seen_schemas[1] == []
+    assert assistant_msg.selection_id == 88
+    assert "Szkoła Podstawowa nr 65" in assistant_msg.content
+    bridge.call_tool.assert_called_once_with(
+        user_id=1,
+        name="search_features",
+        arguments={"area_id": 29, "layer_name": "buildings", "limit": 1, "sort_by": "levels_desc"},
+    )
+
+    cap_tools: list[list[str]] = []
+
+    def capability_fn(messages, info):
+        """Rejestruje brak narzędzi w turze prezentacji możliwości agenta.
+
+        Capture empty tool definitions during capability overview turns.
+        """
+        cap_tools.append([t.name for t in info.function_tools])
+        return ModelResponse(parts=[TextPart("Mogę analizować obszary BDOT10k i PRG.")])
+
+    _, _, cap_msg = run_turn(
+        user=SimpleNamespace(id=1),
+        message_text="jakie masz narzędzia",
+        area_id=29,
+        mcp_bridge=bridge,
+        agent_model=FunctionModel(capability_fn),
+    )
+    assert cap_tools == [[]]
+    assert cap_msg.selection_id is None
+
+
+def test_pydantic_ai_agent_stops_duplicate_calls_and_maps_usage_limit(
+    monkeypatch, settings
+) -> None:
+    """Sprawdza zatrzymanie powtarzanych wywołań przez prepare i mapowanie UsageLimitExceeded.
+
+    Verify duplicate tool-call stopping via prepare hook and UsageLimitExceeded mapping.
+    """
+    from types import SimpleNamespace
+
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from chat.services import record_chat_turn as run_turn
+
+    class FakeMgr:
+        """Minimalna atrapa menedżera ORM dla testu limitów agenta Pydantic AI.
+
+        Minimal mock ORM manager for testing Pydantic AI usage limits and duplicate gating.
+        """
+
+        def filter(self, **kwargs):
+            """Zwraca samego siebie w łańcuchu zapytań.
+
+            Return self for chained QuerySet filtering.
+            """
+            return self
+
+        def order_by(self, *args):
+            """Zwraca samego siebie bez sortowania.
+
+            Return self without ordering.
+            """
+            return self
+
+        def __getitem__(self, item):
+            """Zwraca pustą historię czatu.
+
+            Return empty chat history.
+            """
+            return []
+
+        def first(self):
+            """Zwraca brak wcześniejszej selekcji.
+
+            Return None indicating no prior selection exists.
+            """
+            return None
+
+        def create(self, **kwargs):
+            """Zwraca prosty obiekt zastępczy utworzonego rekordu.
+
+            Return a SimpleNamespace stub representing the created row.
+            """
+            return SimpleNamespace(**kwargs)
+
+    area = SimpleNamespace(id=29, name="Obszar 3", area_m2=29000.0)
+    conv = SimpleNamespace(id=78, area=area, messages=FakeMgr())
+    bridge = MagicMock(spec=MCPToolBridge)
+    bridge.call_tool.return_value = {
+        "selection_id": 12,
+        "total_count": 9,
+        "categories": {"magazyn": 9},
+    }
+
+    monkeypatch.setattr(
+        "chat.services.get_or_create_active_conversation", lambda u, area_id=None: conv
+    )
+    monkeypatch.setattr("chat.services.ChatMessage.objects", FakeMgr())
+    monkeypatch.setattr("chat.services.ToolExecutionLog.objects", FakeMgr())
+
+    dup_calls = 0
+
+    def duplicate_fn(messages, info):
+        """Wywołuje dwukrotnie to samo narzędzie, aż prepare wyłączy kolejne narzędzia.
+
+        Call the same tool twice until prepare disables further tool calls.
+        """
+        nonlocal dup_calls
+        dup_calls += 1
+        if info.function_tools:
+            return ModelResponse(parts=[ToolCallPart("select_by_polygon", {"area_id": 29})])
+        return ModelResponse(parts=[TextPart("W obszarze jest 9 obiektów.")])
+
+    _, _, dup_msg = run_turn(
+        user=SimpleNamespace(id=1),
+        message_text="jakie typy obiektów się tu znajdują",
+        area_id=29,
+        mcp_bridge=bridge,
+        agent_model=FunctionModel(duplicate_fn),
+    )
+    bridge.call_tool.assert_called_once()
+    assert dup_msg.content == "W obszarze jest 9 obiektów."
+
+    settings.MAX_TOOL_CALL_ROUNDS = 1
+    loop_idx = 0
+
+    def limit_fn(messages, info):
+        """Wywołuje unikalne argumenty w każdej rundzie, by przekroczyć tool_calls_limit.
+
+        Emit distinct arguments each round to trigger UsageLimitExceeded.
+        """
+        nonlocal loop_idx
+        loop_idx += 1
+        return ModelResponse(
+            parts=[
+                ToolCallPart("count_features", {"area_id": 29, "building_type": f"typ_{loop_idx}"})
+            ]
+        )
+
+    _, _, limit_msg = run_turn(
+        user=SimpleNamespace(id=1),
+        message_text="ile jest budynków",
+        area_id=29,
+        mcp_bridge=bridge,
+        agent_model=FunctionModel(limit_fn),
+    )
+    assert "Osiągnięto limit wywołań narzędzi GIS" in limit_msg.content
