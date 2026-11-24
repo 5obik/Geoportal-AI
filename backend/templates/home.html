@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Geoportal AI — Mapa i Asystent{% endblock %}
+
+{% block body %}
+<div class="app-shell">
+    <header class="topbar">
+        <div class="topbar-brand">
+            <span class="brand-badge">GIS + AI</span>
+            <strong>Geoportal AI</strong>
+        </div>
+        <div class="topbar-user">
+            <span>Zalogowano jako <strong>{{ request.user.username }}</strong></span>
+            <form method="post" action="{% url 'accounts_web:logout' %}" class="inline-form">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary btn-sm">Wyloguj</button>
+            </form>
+            <form
+                method="post"
+                action="{% url 'accounts_web:delete-account' %}"
+                class="inline-form"
+                onsubmit="return confirm('Czy na pewno chcesz trwale usunąć swoje konto oraz wszystkie obszary, selekcje i czaty?');"
+            >
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger btn-sm">Usuń konto</button>
+            </form>
+        </div>
+    </header>
+
+    {% if messages %}
+        <div class="flash-messages" role="status">
+            {% for message in messages %}
+                <div class="flash-banner {% if 'warning' in message.tags %}alert-warning{% endif %}">
+                    <span>{{ message }}</span>
+                    <button
+                        type="button"
+                        class="flash-close"
+                        aria-label="Zamknij komunikat"
+                        onclick="this.parentElement.remove()"
+                    >&times;</button>
+                </div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <main class="workspace">
+        <section class="map-panel" aria-label="Panel mapowy">
+            <div class="map-toolbar">
+                <div id="map-status" class="map-status">
+                    Narysuj poligon na mapie lub wybierz zapisany obszar z listy.
+                </div>
+                <div class="map-toolbar-actions">
+                    <button type="button" id="btn-clear-selection" class="btn btn-secondary btn-sm">
+                        Wyczyść selekcję
+                    </button>
+                    <button type="button" id="btn-reset-view" class="btn btn-secondary btn-sm">
+                        Widok startowy
+                    </button>
+                </div>
+            </div>
+
+            <div id="save-polygon-bar" class="save-polygon-bar hidden">
+                <label for="new-area-name">Nazwa nowego obszaru:</label>
+                <input
+                    type="text"
+                    id="new-area-name"
+                    maxlength="120"
+                    placeholder="np. Mokotów - centrum"
+                >
+                <button type="button" id="btn-save-polygon" class="btn btn-primary btn-sm">
+                    Zapisz poligon
+                </button>
+                <button type="button" id="btn-cancel-polygon" class="btn btn-secondary btn-sm">
+                    Anuluj
+                </button>
+            </div>
+
+            <div id="map" class="map-canvas"></div>
+        </section>
+
+        <aside class="side-panel">
+            <section class="areas-section">
+                <div class="section-header">
+                    <h2>Zapisane obszary</h2>
+                    <span class="hint">Kliknij, aby wybrać kontekst</span>
+                </div>
+                <div
+                    id="areas-list"
+                    class="areas-list"
+                    hx-get="{% url 'gis_web:areas-partial' %}"
+                    hx-trigger="areasChanged from:body"
+                    hx-swap="innerHTML"
+                >
+                    {% include "partials/areas_list.html" %}
+                </div>
+            </section>
+
+            <section class="chat-section" aria-label="Okno czatu AI">
+                <div class="section-header">
+                    <h2>Asystent GIS</h2>
+                    <div class="chat-header-actions">
+                        <button
+                            type="button"
+                            class="btn btn-secondary btn-xs quick-prompt-btn"
+                            data-prompt="Jakie masz narzędzia?"
+                            title="Zapytaj asystenta o dostępne narzędzia i przykłady użycia"
+                        >
+                            Narzędzia AI
+                        </button>
+                        <span id="active-area-badge" class="context-badge">Rozmowa ogólna</span>
+                    </div>
+                </div>
+
+                <div id="chat-messages" class="chat-messages">
+                    {% include "partials/chat_messages.html" %}
+                </div>
+
+                <div id="chat-loading" class="chat-loading htmx-indicator">
+                    Asystent analizuje zapytanie GIS...
+                </div>
+
+                <form
+                    id="chat-form"
+                    class="chat-form"
+                    hx-post="{% url 'chat_web:chat-send-partial' %}"
+                    hx-target="#chat-messages"
+                    hx-swap="beforeend"
+                    hx-indicator="#chat-loading"
+                    hx-on::after-request="if(event.detail.successful){ this.reset(); const el = document.getElementById('chat-messages'); el.scrollTop = el.scrollHeight; }"
+                >
+                    {% csrf_token %}
+                    <input type="hidden" name="area_id" id="chat-area-id" value="">
+                    <input
+                        type="text"
+                        name="message"
+                        id="chat-input"
+                        placeholder="Zadaj pytanie o zaznaczony obszar..."
+                        required
+                        autocomplete="off"
+                    >
+                    <button type="submit" class="btn btn-primary">Wyślij</button>
+                </form>
+            </section>
+        </aside>
+    </main>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/map.js' %}"></script>
+{% endblock %}

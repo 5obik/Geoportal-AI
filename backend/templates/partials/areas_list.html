@@ -1,0 +1,38 @@
+{% if areas %}
+    {% for area in areas %}
+        <article class="area-card" data-area-id="{{ area.id }}">
+            <div class="area-card-main">
+                <button
+                    type="button"
+                    class="area-select-btn"
+                    onclick="window.geoportalMap && window.geoportalMap.focusArea({{ area.id }})"
+                >
+                    <strong>{{ area.name }}</strong>
+                    <span class="area-meta">{{ area.area_m2|floatformat:0 }} m²</span>
+                </button>
+            </div>
+            <div class="area-card-actions">
+                <button
+                    type="button"
+                    class="btn btn-secondary btn-xs"
+                    title="Zmień nazwę"
+                    onclick="window.geoportalMap && window.geoportalMap.renameArea({{ area.id }}, '{{ area.name|escapejs }}')"
+                >
+                    Nazwa
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-danger btn-xs"
+                    title="Usuń obszar"
+                    onclick="window.geoportalMap && window.geoportalMap.deleteArea({{ area.id }})"
+                >
+                    Usuń
+                </button>
+            </div>
+        </article>
+    {% endfor %}
+{% else %}
+    <p class="empty-state">
+        Brak zapisanych poligonów. Użyj narzędzia rysowania po lewej stronie, aby dodać pierwszy obszar.
+    </p>
+{% endif %}
