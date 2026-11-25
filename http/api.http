@@ -1,0 +1,224 @@
+# Testy REST API Django projektu Geoportal AI dla rozszerzenia REST Client (VS Code)
+# Kolejność testu E2E:
+# 1. Health Check
+# 2. Obtain JWT Token (# @name login) -> automatycznie ustawia {{accessToken}} i {{refreshToken}}
+# 3. Create Area (# @name createArea) -> automatycznie ustawia {{areaId}}
+# 4. Send Chat Message (# @name sendChat) -> automatycznie ustawia {{conversationId}} i {{selectionId}}
+# 5. Pozostałe zapytania CRUD, GeoJSON selekcji, czat oraz testy negatywne (401 / 400)
+
+@baseUrl = http://127.0.0.1:8000
+@username = user
+@password = user
+
+# Automatyczne zmienne z wykonanych żądań nazwanych:
+@accessToken = {{login.response.body.access}}
+@refreshToken = {{login.response.body.refresh}}
+@areaId = {{createArea.response.body.id}}
+@conversationId = {{sendChat.response.body.conversation_id}}
+@selectionId = {{sendChat.response.body.assistant_message.selection}}
+
+
+### 1. Health Check (publiczny)
+GET {{baseUrl}}/health/
+Accept: application/json
+
+
+### 2. Test negatywny — brak tokena JWT na chronionym endpoincie (oczekiwane 401)
+GET {{baseUrl}}/api/accounts/me/
+Accept: application/json
+
+
+### 3. Logowanie JWT (pobiera access i refresh token)
+# @name login
+POST {{baseUrl}}/api/accounts/token/
+Content-Type: application/json
+Accept: application/json
+
+{
+  "username": "{{username}}",
+  "password": "{{password}}"
+}
+
+
+### 4. Odświeżenie tokena dostępowego JWT
+# @name refreshTokenReq
+POST {{baseUrl}}/api/accounts/token/refresh/
+Content-Type: application/json
+Accept: application/json
+
+{
+  "refresh": "{{refreshToken}}"
+}
+
+
+### 5. Pobranie profilu zalogowanego użytkownika (Me)
+GET {{baseUrl}}/api/accounts/me/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 6. Utworzenie obszaru analizy (GeoJSON Polygon — okolice PGE Narodowego)
+# @name createArea
+POST {{baseUrl}}/api/gis/areas/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Testowy obszar REST Client",
+  "description": "Poligon testowy w Warszawie (rejon Stadionu Narodowego)",
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [21.0380, 52.2350],
+        [21.0530, 52.2350],
+        [21.0530, 52.2440],
+        [21.0380, 52.2440],
+        [21.0380, 52.2350]
+      ]
+    ]
+  }
+}
+
+
+### 7. Test negatywny — niepoprawna geometria poligonu (oczekiwane 400)
+POST {{baseUrl}}/api/gis/areas/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Błędna geometria",
+  "geometry": {
+    "type": "Point",
+    "coordinates": [21.01, 52.23]
+  }
+}
+
+
+### 8. Lista zapisanych obszarów użytkownika
+# @name listAreas
+GET {{baseUrl}}/api/gis/areas/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 9. Szczegóły utworzonego obszaru
+GET {{baseUrl}}/api/gis/areas/{{areaId}}/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 10. Częściowa aktualizacja obszaru (PATCH)
+PATCH {{baseUrl}}/api/gis/areas/{{areaId}}/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Zaktualizowany obszar REST Client",
+  "description": "Zmieniono nazwę i opis przez REST Client"
+}
+
+
+### 11. Zapytanie do Asystenta GIS — prezentacja narzędzi (bez wywołań MCP)
+POST {{baseUrl}}/api/chat/send/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "message": "Jakie masz narzędzia?",
+  "area_id": {{areaId}}
+}
+
+
+### 12. Zapytanie do Asystenta GIS — analiza typów zabudowy i utworzenie selekcji
+# @name sendChat
+POST {{baseUrl}}/api/chat/send/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "message": "Jakie typy obiektów się tu znajdują?",
+  "area_id": {{areaId}}
+}
+
+
+### 13. Zapytanie do Asystenta GIS — wyszukanie obiektu z adresem PRG
+POST {{baseUrl}}/api/chat/send/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "message": "Czy w tym obszarze znajduje się Stadion Narodowy?",
+  "area_id": {{areaId}}
+}
+
+
+### 14. Zapytanie do Asystenta GIS — najwyższy budynek i jego adres
+POST {{baseUrl}}/api/chat/send/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "message": "Jaki jest adres najwyższego budynku?",
+  "area_id": {{areaId}}
+}
+
+
+### 15. Test negatywny — pusta wiadomość do czatu (oczekiwane 400)
+POST {{baseUrl}}/api/chat/send/
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "message": "",
+  "area_id": {{areaId}}
+}
+
+
+### 16. Lista konwersacji użytkownika
+GET {{baseUrl}}/api/chat/conversations/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 17. Szczegóły i historia wiadomości konwersacji
+GET {{baseUrl}}/api/chat/conversations/{{conversationId}}/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 18. Lista zapisanych selekcji użytkownika
+GET {{baseUrl}}/api/gis/selections/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 19. Szczegóły selekcji przestrzennej
+GET {{baseUrl}}/api/gis/selections/{{selectionId}}/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 20. GeoJSON FeatureCollection wybranej selekcji (do wyświetlenia na mapie)
+GET {{baseUrl}}/api/gis/selections/{{selectionId}}/geojson/
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+
+### 21. Sprzątanie — usunięcie utworzonego obszaru testowego (oczekiwane 204)
+DELETE {{baseUrl}}/api/gis/areas/{{areaId}}/
+Authorization: Bearer {{accessToken}}
+
+
+### 22. [UWAGA: DESTRUKCYJNE] Trwałe usunięcie konta i wszystkich danych użytkownika (204)
+# Odkomentuj i uruchom wyłącznie na koncie testowym!
+# DELETE {{baseUrl}}/api/accounts/me/
+# Authorization: Bearer {{accessToken}}
