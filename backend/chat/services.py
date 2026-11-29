@@ -31,7 +31,22 @@ _NOISE_SAMPLE_KEYS = frozenset(
     {"id", "lokalny_id", "idegib", "kod_kst", "kategoria_istnienia", "funkcja_ogolna"}
 )
 _PLACEHOLDER_FILTER_VALUES = frozenset(
-    {"brak określonego typu", "brak okreslonego typu", "wszystkie", "all", "brak", "none", "null"}
+    {
+        "brak określonego typu",
+        "brak okreslonego typu",
+        "wszystkie",
+        "all",
+        "brak",
+        "none",
+        "null",
+        "unspecified",
+        "budynek",
+        "budynki",
+        "building",
+        "buildings",
+        "obiekt",
+        "obiekty",
+    }
 )
 _SORT_BY_ALIASES: dict[str, str] = {
     "levels_desc": "levels_desc",
@@ -69,6 +84,8 @@ _TOOL_LEAK_MARKERS = (
     "wywołuję narzędzie",
     "wywołuję je",
     "teraz wywołuję",
+    "wysyłam zapytanie",
+    "przesyłam zapytanie",
     "potrzebuję wywołać",
     "możesz wywołać",
     "użyj narzędzia",
@@ -92,6 +109,29 @@ _CAPABILITY_QUERY_RE = re.compile(
 _TRIVIAL_GREETING_RE = re.compile(
     r"^\s*(?:cześć|czesc|hej|witaj|dzień dobry|dzien dobry|"
     r"dziękuję|dziekuje|dzięki|dzieki|ok|super|superowo)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_CONCEPTUAL_OR_META_RE = re.compile(
+    r"^\s*(?:co\s+to\s+(?:jest|są|sa|znaczy)|czym\s+(?:jest|są|sa)|kim\s+(?:jesteś|jestes)|"
+    r"jakim\s+(?:jesteś|jestes)\s+modelem|jaki\s+(?:to|jesteś|jestes)\s+model|"
+    r"na\s+jakim\s+modelu|jak\s+(?:się|sie)\s+nazywasz|jak\s+masz\s+na\s+imi[eę])\b",
+    re.IGNORECASE,
+)
+_GIS_DATA_QUERY_RE = re.compile(
+    r"\b("
+    r"budynk\w*|obiekt\w*|miejsc\w*|zabudow\w*|adres\w*|ulic\w*|kondygnacj\w*|piętr\w*|pietr\w*|"
+    r"powierzchni\w*|hektar\w*|metr\w*|obszar\w*|poligon\w*|selekcj\w*|kategori\w*|"
+    r"najwyższ\w*|najwyzsz\w*|najniższ\w*|najnizsz\w*|"
+    r"ile\b|policz\w*|zlicz\w*|podsumuj\w*|wyszukaj\w*|znajd[źz]\w*|sprawd[źz]\w*|poka[żz]\w*|"
+    r"czy\s+(?:w\s+tym\s+obszarze|tu|tutaj|są|sa|jest|znajduje\s+się|znajdują\s+się|stoi|istnieje)|"
+    r"szkoł\w*|szkol\w*|sklep\w*|park\w*|stadion\w*|pomnik\w*|stacj\w*|metro\w*|muze\w*|"
+    r"kościoł\w*|kosciol\w*|szpital\w*|restauracj\w*|garaż\w*|garaz\w*|biur\w*|dom\w*|blok\w*|"
+    r"co\s+(?:ciekawego|tu\s+jest)"
+    r")\b",
+    re.IGNORECASE,
+)
+_UNGROUNDED_REPLY_RE = re.compile(
+    r"^\s*(?:nieznany|nie\s+wiem|brak\s+danych|nie\s+mam\s+dostępu)[\s.!]*$",
     re.IGNORECASE,
 )
 
@@ -119,6 +159,20 @@ def _should_nudge_for_tool_call(reply_text: str) -> bool:
     """
     normalized = reply_text.lower()
     return any(marker in normalized for marker in _TOOL_LEAK_MARKERS)
+
+
+def _should_enforce_gis_tool(message_text: str, candidate_reply: str) -> bool:
+    """Określa, czy odpowiedź bez wywołania narzędzia wymaga ponaglenia agenta GIS.
+
+    Return True when a GIS data query or leaked/ungrounded reply requires nudging for tool_calls.
+    """
+    if _should_nudge_for_tool_call(candidate_reply):
+        return True
+    if _is_trivial_greeting(message_text) or _CONCEPTUAL_OR_META_RE.search(message_text):
+        return False
+    if _UNGROUNDED_REPLY_RE.match(candidate_reply.strip()):
+        return True
+    return bool(_GIS_DATA_QUERY_RE.search(message_text))
 
 
 def _compact_tool_result_for_llm(result: dict[str, Any]) -> dict[str, Any]:
@@ -156,16 +210,28 @@ def _prepare_tool_payload_for_llm(tool_name: str, result: dict[str, Any]) -> dic
     payload.pop("area_id", None)
     payload.pop("selection_id", None)
 
+    categories = payload.get("categories")
+    if isinstance(categories, dict) and "unspecified" in categories:
+        remapped: dict[str, Any] = {}
+        for key, value in categories.items():
+            label = "brak określonego typu" if key == "unspecified" else key
+            remapped[label] = remapped.get(label, 0) + value
+        payload["categories"] = remapped
+
     samples = payload.get("matched_samples")
-    if tool_name == "search_features" and isinstance(samples, list) and samples:
-        payload.pop("categories", None)
+    if isinstance(samples, list) and samples:
+        if tool_name == "search_features":
+            payload.pop("categories", None)
         normalized_samples: list[dict[str, Any]] = []
         for item in samples:
             entry = dict(item)
-            if not entry.get("name") and not entry.get("informacja_dodatkowa"):
-                entry["name"] = "(brak nazwy w bazie)"
-            if not entry.get("addresses") and "category" not in entry:
-                entry["addresses"] = ["(brak adresu PRG w bazie)"]
+            if entry.get("building_type") == "unspecified":
+                entry["building_type"] = "brak określonego typu"
+            if tool_name == "search_features":
+                if not entry.get("name") and not entry.get("informacja_dodatkowa"):
+                    entry["name"] = "(brak nazwy w bazie)"
+                if not entry.get("addresses") and "category" not in entry:
+                    entry["addresses"] = ["(brak adresu PRG w bazie)"]
             normalized_samples.append(entry)
         payload["matched_samples"] = normalized_samples
     return payload
@@ -235,7 +301,7 @@ def build_default_llm_client() -> LLMClient:
     think_val = getattr(settings, "OLLAMA_THINK", None)
     return OllamaClient(
         base_url=getattr(settings, "OLLAMA_BASE_URL", "http://localhost:11434"),
-        model=getattr(settings, "OLLAMA_MODEL", "bielik-4.5b-tools"),
+        model=getattr(settings, "OLLAMA_MODEL", "qwen3:1.7b"),
         timeout=float(getattr(settings, "OLLAMA_TIMEOUT", 180.0)),
         think=think_val,
         temperature=0.0,
@@ -321,63 +387,40 @@ def _build_system_prompt(
     if capability_overview:
         return _build_capability_prompt(area, latest_selection_id)
 
+    model_name = getattr(settings, "OLLAMA_MODEL", "qwen3:1.7b")
     base_rules = (
-        "Jesteś asystentem GIS w aplikacji Geoportal AI. Odpowiadaj zwięźle po polsku.\n"
+        f"Jesteś pomocnym asystentem GIS w Geoportal AI (model {model_name}). "
+        "Odpowiadaj naturalnie i zwięźle po polsku wyłącznie na bieżące pytanie.\n"
         "Zasady:\n"
-        "- Odpowiadaj WYŁĄCZNIE na bieżące pytanie użytkownika. NIGDY nie powtarzaj ani nie "
-        "przepisuj swojej poprzedniej odpowiedzi z historii rozmowy.\n"
-        "- Do wszelkich pytań o liczbę budynków, typy budynków, wyszukiwanie obiektów, "
-        "kondygnacje, adresy lub powierzchnię obszaru ZAWSZE wywołuj odpowiednie narzędzia GIS.\n"
-        "- Nigdy nie zgaduj liczb, nazw, adresów ani kondygnacji bez wyniku narzędzia i zawsze "
-        "przepisuj liczby, polskie nazwy kategorii (np. 'siedziba firmy lub firm') i adresy PRG "
-        "dokładnie 1:1 bez literówek.\n"
-        "- Pytania typu 'czy znajduje się tu ...', 'jak nazywają się ...', 'co ciekawego jest w "
-        "okolicy', o adresy, ulice, obiekty konkretnego typu -> wywołaj search_features"
-        "(area_id=...). Gdy pytanie dotyczy konkretnego typu (np. szkoły podstawowe, sklepy, "
-        "stadion), przekaż building_type odpowiadający pytaniu i w odpowiedzi opisz WYŁĄCZNIE "
-        "te pasujące obiekty, bez wymieniania innych kategorii z obszaru. Jeśli pytanie dotyczy "
-        "parku, pomnika, stacji metra/kolejowej lub brak wyniku w 'buildings', sprawdź też "
-        "search_features z layer_name='places'.\n"
-        "- Wyłącznie pytania o rozkład wszystkich typów w obszarze ('jakie typy obiektów tu są', "
-        "'podsumuj obszar') -> wywołaj select_by_polygon(area_id=...).\n"
-        "- W jednej turze wywołuj TYLKO JEDNO najwłaściwsze narzędzie (nie łącz jednocześnie "
-        "sortowania rosnącego i malejącego ani niepotrzebnego obliczania powierzchni).\n"
-        "- Pytanie o najwyższy budynek -> wywołaj WYŁĄCZNIE search_features(area_id=..., "
-        "sort_by='levels_desc', limit=1); pytanie o najniższy -> WYŁĄCZNIE sort_by='levels_asc', "
-        "limit=1. Podaj nazwę, dokładną liczbę kondygnacji i adres PRG zwróconego budynku.\n"
-        "- Jeśli w wyniku obiekt ma name='(brak nazwy w bazie)' albo addresses=['(brak adresu PRG "
-        "w bazie)'], napisz wprost, że ten budynek nie ma nadanej nazwy lub adresu w bazie — "
-        "NIGDY nie wymyślaj własnych nazw ani numerów obiektów i NIE podawaj większej liczby "
-        "obiektów niż faktycznie pasuje w wynikach.\n"
-        "- Zawsze dokładnie policz obiekty o danym 'building_type' w 'matched_samples' (np. gdy "
-        "tylko 1 z 2 budynków tego typu ma nazwę, wymień tę 1 nazwę i zaznacz, że drugi "
-        "budynek tego typu nie ma nazwy w bazie).\n"
-        "- Przepisuj dokładnie polskie nazwy kategorii i adresy PRG litera po literze, bez "
-        "literówek.\n"
-        "- Dla wartości 'unspecified' pisz 'brak określonego typu'.\n"
-        "- NIGDY nie wspominaj użytkownikowi nazw funkcji, parametrów (np. sort_by, limit, "
-        "area_id) ani numerów ID obszaru — pisz wyłącznie nazwę obszaru.\n"
+        "- Na powitania, rozmowę ogólną, pytania o siebie/model lub pojęcia GIS (BDOT10k, PRG, "
+        "EPSG:2180) odpowiadaj swobodnie bez wywoływania narzędzi.\n"
+        "- Przy pytaniach o obiekty, typy zabudowy, liczbę, adresy, kondygnacje lub powierzchnię "
+        "obszaru wywołuj narzędzie GIS (jedno najwłaściwsze w turze): search_features dla "
+        "konkretnych obiektów/miejsc/adresów (sprawdź też layer_name='places' dla parków, "
+        "pomników i stacji), select_by_polygon dla rozkładu wszystkich typów, count_features dla "
+        "liczby, calculate_area dla powierzchni.\n"
+        "- Nigdy nie zgaduj liczb, nazw, adresów ani powierzchni budynku, których nie ma w wyniku "
+        "narzędzia. Nazwy, kategorie i adresy PRG przepisuj dokładnie 1:1; brak nazwy lub adresu "
+        "zaznacz wprost.\n"
+        "- Nie podawaj użytkownikowi nazw funkcji, parametrów ani numerów ID obszaru."
     )
     if area is not None:
         area_ha = round(area.area_m2 / 10_000.0, 2)
         selection_line = (
-            f"- ostatnia zapisana selekcja (selection_id): {latest_selection_id}\n"
+            f"- ostatnia selekcja (selection_id): {latest_selection_id}\n"
             if latest_selection_id is not None
-            else "- ostatnia zapisana selekcja: brak\n"
+            else ""
         )
         return (
-            f"{base_rules}\n"
-            f"Aktualnie wybrany obszar użytkownika:\n"
-            f"- nazwa: {area.name}\n"
-            f"- powierzchnia: {area.area_m2:.2f} m² ({area_ha:.2f} ha)\n"
+            f"{base_rules}\n\n"
+            f"Obszar użytkownika: {area.name} ({area.area_m2:.2f} m², {area_ha:.2f} ha)\n"
             f"{selection_line}"
-            f"Kontekst techniczny wyłącznie do wywołań narzędzi (NIGDY nie wypisuj "
-            f"parametru area_id ani ID w odpowiedzi do użytkownika): area_id={area.id}."
+            f"Do wywołań narzędzi używaj area_id={area.id}."
         )
     return (
-        f"{base_rules}\n"
-        "Użytkownik nie wybrał jeszcze żadnego obszaru na mapie. Jeśli pyta o konkretny "
-        "teren lub budynki, poproś go o narysowanie i zapisanie poligonu lub wybranie go z listy."
+        f"{base_rules}\n\n"
+        "Brak wybranego obszaru — przy pytaniu o konkretny teren poproś o narysowanie lub "
+        "wybór obszaru na mapie."
     )
 
 
@@ -483,11 +526,7 @@ def _sanitize_tool_arguments(
         raw_val = cleaned.get(text_key)
         if isinstance(raw_val, str):
             norm_val = raw_val.strip().lower()
-            if (
-                not norm_val
-                or norm_val in _PLACEHOLDER_FILTER_VALUES
-                or (text_key == "name_query" and norm_val == "unspecified")
-            ):
+            if not norm_val or norm_val in _PLACEHOLDER_FILTER_VALUES:
                 cleaned.pop(text_key, None)
     if (
         "area_id" in allowed
@@ -626,12 +665,14 @@ def record_chat_turn(
 
             if not tool_calls:
                 candidate_reply = _strip_thinking_blocks(assistant_payload.get("content") or "")
-                needs_tool_check = not executed_tools and not _is_trivial_greeting(user_msg.content)
+                needs_tool_check = not executed_tools and _should_enforce_gis_tool(
+                    user_msg.content, candidate_reply
+                )
                 if (
                     tools
                     and not nudged_for_tool
                     and conversation.area is not None
-                    and (_should_nudge_for_tool_call(candidate_reply) or needs_tool_check)
+                    and needs_tool_check
                 ):
                     nudged_for_tool = True
                     llm_messages.append({"role": "assistant", "content": candidate_reply})

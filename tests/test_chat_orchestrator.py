@@ -726,8 +726,11 @@ def test_render_chat_content_formats_markdown_safely() -> None:
     """
     from chat.templatetags.chat_formatting import render_chat_content
 
-    rendered = str(render_chat_content("1. **Selekcja** `test`\n<script>alert(1)</script>"))
+    rendered = str(
+        render_chat_content("1. **Selekcja** *kursywa* `test`\n<script>alert(1)</script>")
+    )
     assert "<strong>Selekcja</strong>" in rendered
+    assert "<em>kursywa</em>" in rendered
     assert "<code>test</code>" in rendered
     assert "<br>" in rendered
     assert "<script>" not in rendered
@@ -774,7 +777,7 @@ def test_prepare_tool_payload_and_inferred_sort_for_tallest_building() -> None:
             {
                 "id": 9158,
                 "name": "",
-                "building_type": "szkoła podstawowa",
+                "building_type": "unspecified",
                 "levels": 2,
                 "addresses": [],
             },
@@ -786,8 +789,15 @@ def test_prepare_tool_payload_and_inferred_sort_for_tallest_building() -> None:
     assert "categories" not in prepared
     assert prepared["matched_samples"][0]["levels"] == 4
     assert "lokalny_id" not in prepared["matched_samples"][0]
+    assert prepared["matched_samples"][1]["building_type"] == "brak określonego typu"
     assert prepared["matched_samples"][1]["name"] == "(brak nazwy w bazie)"
     assert prepared["matched_samples"][1]["addresses"] == ["(brak adresu PRG w bazie)"]
+
+    summary_payload = _prepare_tool_payload_for_llm(
+        "select_by_polygon",
+        {"selection_id": 88, "area_id": 29, "total_count": 3, "categories": {"unspecified": 3}},
+    )
+    assert summary_payload["categories"] == {"brak określonego typu": 3}
 
 
 def test_sanitize_assistant_reply_removes_technical_leaks() -> None:
@@ -1200,11 +1210,11 @@ def test_build_default_pydantic_model_configures_ollama_provider(settings) -> No
     assert _ollama_openai_base_url("http://localhost:11434/v1") == "http://localhost:11434/v1"
 
     settings.OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-    settings.OLLAMA_MODEL = "bielik-4.5b-tools"
+    settings.OLLAMA_MODEL = "qwen3:1.7b"
     settings.OLLAMA_NUM_CTX = 8192
     model = build_default_pydantic_model()
     assert isinstance(model, OpenAIChatModel)
-    assert model.model_name == "bielik-4.5b-tools"
+    assert model.model_name == "qwen3:1.7b"
     assert model.settings["extra_body"] == {"options": {"num_ctx": 8192}}
 
 
@@ -1464,3 +1474,209 @@ def test_pydantic_ai_agent_stops_duplicate_calls_and_maps_usage_limit(
         agent_model=FunctionModel(limit_fn),
     )
     assert "Osiągnięto limit wywołań narzędzi GIS" in limit_msg.content
+
+
+def test_generic_building_placeholders_and_summarize_selection_gating(monkeypatch) -> None:
+    """Sprawdza usuwanie ogólnych filtrów typu 'budynki' i ukrywanie summarize_selection.
+
+    Verify generic building_type placeholders are stripped and summarize_selection is gated.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from pydantic_ai import RunContext, ToolDefinition
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+    from pydantic_ai.usage import RunUsage
+
+    from chat.agent import GisAgentDeps, _prepare_gis_tool
+    from chat.services import _sanitize_tool_arguments, _should_nudge_for_tool_call
+    from chat.services import record_chat_turn as run_turn
+
+    cleaned = _sanitize_tool_arguments(
+        "search_features",
+        {"area_id": 50, "building_type": "budynki", "name_query": "Okopowa 59"},
+    )
+    assert cleaned == {"area_id": 50, "name_query": "Okopowa 59"}
+    assert _sanitize_tool_arguments(
+        "count_features",
+        {"area_id": 51, "building_type": "unspecified"},
+    ) == {"area_id": 51}
+    assert _should_nudge_for_tool_call("Wysyłam zapytanie do narzędzia search_features...") is True
+
+    area = SimpleNamespace(id=50, name="Obszar 8", area_m2=5000.0)
+    conv = SimpleNamespace(id=1, area=area)
+    tool_def = ToolDefinition(name="summarize_selection", description="Podsumuj")
+    deps_no_sel = GisAgentDeps(
+        user=SimpleNamespace(id=1),
+        conversation=conv,
+        bridge=MagicMock(),
+        prior_selection_id=None,
+    )
+    ctx_no_sel = RunContext(
+        deps=deps_no_sel,
+        model=FunctionModel(lambda m, i: ModelResponse(parts=[TextPart("ok")])),
+        usage=RunUsage(),
+    )
+    assert _prepare_gis_tool(ctx_no_sel, tool_def) is None
+
+    deps_with_sel = GisAgentDeps(
+        user=SimpleNamespace(id=1),
+        conversation=conv,
+        bridge=MagicMock(),
+        prior_selection_id=123,
+    )
+    ctx_with_sel = RunContext(
+        deps=deps_with_sel,
+        model=FunctionModel(lambda m, i: ModelResponse(parts=[TextPart("ok")])),
+        usage=RunUsage(),
+    )
+    assert _prepare_gis_tool(ctx_with_sel, tool_def) is tool_def
+
+    class FakeMgr:
+        """Minimalna atrapa ORM na potrzeby testu bez bazy danych.
+
+        Minimal ORM manager stub for database-free orchestrator testing.
+        """
+
+        def filter(self, **kwargs):
+            return self
+
+        def order_by(self, *args):
+            return self
+
+        def __getitem__(self, item):
+            return []
+
+        def first(self):
+            return None
+
+        def create(self, **kwargs):
+            return SimpleNamespace(id=1, **kwargs)
+
+    conv = SimpleNamespace(id=1, area=area, messages=FakeMgr())
+    bridge = MagicMock()
+    bridge.call_tool.return_value = {
+        "selection_id": 77,
+        "area_id": 50,
+        "total_count": 1,
+        "matched_samples": [
+            {
+                "name": "AEH",
+                "building_type": "szkoła wyższa",
+                "levels": 7,
+                "addresses": ["ul. Okopowa 59"],
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        "chat.services.get_or_create_active_conversation", lambda u, area_id=None: conv
+    )
+    monkeypatch.setattr("chat.services.ChatMessage.objects", FakeMgr())
+    monkeypatch.setattr("chat.services.ToolExecutionLog.objects", FakeMgr())
+
+    step = 0
+
+    def leak_then_summary_fn(messages, info):
+        nonlocal step
+        step += 1
+        if step == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "search_features",
+                        {"area_id": 50, "building_type": "unspecified", "sort_by": "levels_desc"},
+                    )
+                ]
+            )
+        if step == 2:
+            return ModelResponse(
+                parts=[TextPart("Wysyłam zapytanie do narzędzia search_features...")]
+            )
+        return ModelResponse(parts=[TextPart("Najwyższy budynek to AEH (7 kondygnacji).")])
+
+    _, _, final_msg = run_turn(
+        user=SimpleNamespace(id=1),
+        message_text="który budynek jest najwyższy",
+        area_id=50,
+        mcp_bridge=bridge,
+        agent_model=FunctionModel(leak_then_summary_fn),
+    )
+    bridge.call_tool.assert_called_once_with(
+        user_id=1,
+        name="search_features",
+        arguments={"area_id": 50, "layer_name": "buildings", "sort_by": "levels_desc", "limit": 1},
+    )
+    assert "Najwyższy budynek to AEH" in final_msg.content
+
+
+def test_conversational_and_meta_questions_do_not_force_gis_tools(monkeypatch) -> None:
+    """Sprawdza, że pytania ogólne i o model nie wymuszają wywołania narzędzia GIS.
+
+    Verify conversational and meta questions reply naturally without forcing a GIS tool call.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from chat.services import _should_enforce_gis_tool
+    from chat.services import record_chat_turn as run_turn
+
+    assert not _should_enforce_gis_tool("jakim jesteś modelem?", "Działam na modelu qwen3:1.7b.")
+    assert not _should_enforce_gis_tool(
+        "co to jest BDOT10k?",
+        "BDOT10k to Baza Danych Obiektów Topograficznych.",
+    )
+    assert _should_enforce_gis_tool("ile jest budynków w obszarze?", "Nie wiem.")
+
+    class FakeMgr:
+        """Minimalna atrapa ORM dla testu rozmowy konwersacyjnej bez narzędzi.
+
+        Minimal ORM stub for testing conversational turns without tool enforcement.
+        """
+
+        def filter(self, **kwargs):
+            return self
+
+        def order_by(self, *args):
+            return self
+
+        def __getitem__(self, item):
+            return []
+
+        def first(self):
+            return None
+
+        def create(self, **kwargs):
+            return SimpleNamespace(id=1, **kwargs)
+
+    area = SimpleNamespace(id=50, name="Obszar 10", area_m2=5000.0)
+    conv = SimpleNamespace(id=1, area=area, messages=FakeMgr())
+    bridge = MagicMock()
+    monkeypatch.setattr(
+        "chat.services.get_or_create_active_conversation", lambda u, area_id=None: conv
+    )
+    monkeypatch.setattr("chat.services.ChatMessage.objects", FakeMgr())
+    monkeypatch.setattr("chat.services.ToolExecutionLog.objects", FakeMgr())
+
+    seen_calls = 0
+
+    def chat_fn(messages, info):
+        nonlocal seen_calls
+        seen_calls += 1
+        assert [t.name for t in info.function_tools]
+        return ModelResponse(parts=[TextPart("Jestem asystentem GIS na modelu qwen3:1.7b.")])
+
+    _, _, reply_msg = run_turn(
+        user=SimpleNamespace(id=1),
+        message_text="jakim jesteś modelem?",
+        area_id=50,
+        mcp_bridge=bridge,
+        agent_model=FunctionModel(chat_fn),
+    )
+    assert seen_calls == 1
+    bridge.call_tool.assert_not_called()
+    assert reply_msg.selection_id is None
+    assert "qwen3:1.7b" in reply_msg.content

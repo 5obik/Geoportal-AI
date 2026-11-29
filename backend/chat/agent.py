@@ -40,6 +40,7 @@ class GisAgentDeps:
     conversation: Conversation
     bridge: MCPToolBridge
     allow_tools: bool = True
+    prior_selection_id: int | None = None
     inferred_sort: str | None = None
     force_plain_text: bool = False
     executed_tools: list[dict[str, Any]] = field(default_factory=list)
@@ -62,7 +63,7 @@ def build_default_pydantic_model() -> Model:
     Build an OpenAIChatModel backed by OllamaProvider from Django settings.
     """
     base_url = getattr(settings, "OLLAMA_BASE_URL", "http://localhost:11434")
-    model_name = getattr(settings, "OLLAMA_MODEL", "bielik-4.5b-tools")
+    model_name = getattr(settings, "OLLAMA_MODEL", "qwen3:1.7b")
     timeout = float(getattr(settings, "OLLAMA_TIMEOUT", 180.0))
     num_ctx = int(getattr(settings, "OLLAMA_NUM_CTX", 8192))
 
@@ -109,6 +110,8 @@ def _prepare_gis_tool(
     Dynamically gate available GIS tools during each Pydantic AI agent step.
     """
     if not ctx.deps.allow_tools or ctx.deps.force_plain_text or ctx.deps.conversation.area is None:
+        return None
+    if tool_def.name == "summarize_selection" and ctx.deps.prior_selection_id is None:
         return None
     if ctx.deps.inferred_sort is not None and tool_def.name != "search_features":
         return None
@@ -248,11 +251,14 @@ def count_features(
 @gis_agent.tool(prepare=_prepare_gis_tool)
 def summarize_selection(
     ctx: RunContext[GisAgentDeps],
-    selection_id: int,
+    selection_id: int | None = None,
     **extra_args: Any,
 ) -> dict[str, Any]:
     """Zwraca łączną liczbę obiektów oraz rozkład kategorii dla zapisanej selekcji."""
-    raw_args = {"selection_id": selection_id, **extra_args}
+    resolved_selection_id = (
+        selection_id if selection_id is not None else ctx.deps.prior_selection_id
+    )
+    raw_args = {"selection_id": resolved_selection_id, **extra_args}
     return _run_mcp_tool(ctx, "summarize_selection", raw_args)
 
 
@@ -319,8 +325,8 @@ def run_gis_agent_turn(
         _build_system_prompt,
         _infer_sort_by_from_question,
         _is_capability_question,
-        _is_trivial_greeting,
         _sanitize_assistant_reply,
+        _should_enforce_gis_tool,
         _should_nudge_for_tool_call,
         _strip_thinking_blocks,
     )
@@ -341,6 +347,7 @@ def run_gis_agent_turn(
         conversation=conversation,
         bridge=bridge,
         allow_tools=allow_tools,
+        prior_selection_id=prior_selection_id,
         inferred_sort=inferred_sort,
     )
     message_history = build_pydantic_message_history(history)
@@ -362,10 +369,7 @@ def run_gis_agent_turn(
             allow_tools
             and area is not None
             and not deps.executed_tools
-            and (
-                not _is_trivial_greeting(message_text)
-                or _should_nudge_for_tool_call(candidate_reply)
-            )
+            and _should_enforce_gis_tool(message_text, candidate_reply)
         )
         if needs_tool_check:
             nudge_prompt = (
@@ -383,7 +387,9 @@ def run_gis_agent_turn(
             )
             candidate_reply = _strip_thinking_blocks(result.output or "")
 
-        if not candidate_reply and deps.executed_tools:
+        if (
+            not candidate_reply or _should_nudge_for_tool_call(candidate_reply)
+        ) and deps.executed_tools:
             deps.force_plain_text = True
             summary_result = gis_agent.run_sync(
                 "Na podstawie powyższych danych z narzędzia GIS napisz teraz krótką i czytelną "
