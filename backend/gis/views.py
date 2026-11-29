@@ -2,6 +2,8 @@ import httpx
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import render
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -45,6 +47,8 @@ class UserAreaViewSet(viewsets.ModelViewSet):
 
         Restrict returned areas to those owned by the authenticated user.
         """
+        if getattr(self, "swagger_fake_view", False):
+            return UserArea.objects.none()
         return UserArea.objects.filter(owner=self.request.user)
 
 
@@ -62,8 +66,14 @@ class AnalysisSelectionViewSet(viewsets.ReadOnlyModelViewSet):
 
         Restrict returned selections to those owned by the authenticated user.
         """
+        if getattr(self, "swagger_fake_view", False):
+            return AnalysisSelection.objects.none()
         return AnalysisSelection.objects.filter(owner=self.request.user)
 
+    @extend_schema(
+        summary="GeoJSON FeatureCollection wybranej selekcji",
+        responses={200: OpenApiTypes.OBJECT},
+    )
     @action(detail=True, methods=["get"])
     def geojson(self, request, pk=None):
         """Zwraca FeatureCollection GeoJSON dla wskazanej selekcji użytkownika.

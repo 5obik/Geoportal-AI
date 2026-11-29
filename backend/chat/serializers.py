@@ -37,3 +37,14 @@ class ChatSendSerializer(serializers.Serializer):
 
     message = serializers.CharField(max_length=4000, trim_whitespace=True)
     area_id = serializers.IntegerField(required=False, allow_null=True)
+
+
+class ChatSendResponseSerializer(serializers.Serializer):
+    """Serializator odpowiedzi REST API po przetworzeniu tury czatu z asystentem GIS.
+
+    Response serializer returned after processing an AI GIS assistant chat turn.
+    """
+
+    conversation_id = serializers.IntegerField()
+    user_message = ChatMessageSerializer()
+    assistant_message = ChatMessageSerializer()

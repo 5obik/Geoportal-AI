@@ -2,6 +2,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseBadRequest
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
+from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -11,6 +12,7 @@ from accounts.permissions import IsOwner
 from chat.models import Conversation
 from chat.serializers import (
     ChatMessageSerializer,
+    ChatSendResponseSerializer,
     ChatSendSerializer,
     ConversationSerializer,
 )
@@ -48,6 +50,8 @@ class ConversationViewSet(viewsets.ReadOnlyModelViewSet):
 
         Restrict returned conversations to those owned by the authenticated user.
         """
+        if getattr(self, "swagger_fake_view", False):
+            return Conversation.objects.none()
         return (
             Conversation.objects.filter(owner=self.request.user)
             .prefetch_related("messages")
@@ -63,6 +67,11 @@ class ChatSendAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        summary="Wysłanie pytania do asystenta GIS",
+        request=ChatSendSerializer,
+        responses={201: ChatSendResponseSerializer},
+    )
     def post(self, request):
         """Przetwarza zapytanie czatu, uruchamia pętlę narzędzi MCP i zwraca odpowiedź.
 

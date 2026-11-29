@@ -54,3 +54,24 @@ def test_area_calculation_result_validation() -> None:
     """
     result = AreaCalculationResult(area_id=1, area_m2=2500.0, area_ha=0.25)
     assert result.area_ha == 0.25
+
+
+def test_openapi_schema_and_docs_endpoints(client) -> None:
+    """Sprawdza dostępność schematu OpenAPI oraz widoków Swagger UI i ReDoc.
+
+    Verify OpenAPI schema, Swagger UI, and ReDoc endpoints respond with HTTP 200.
+    """
+    schema_resp = client.get("/api/schema/", HTTP_ACCEPT="application/json")
+    assert schema_resp.status_code == 200
+    payload = schema_resp.json()
+    assert payload["info"]["title"] == "Geoportal AI API"
+    assert "/api/gis/areas/" in payload["paths"]
+    assert "/api/chat/send/" in payload["paths"]
+
+    docs_resp = client.get("/api/docs/")
+    assert docs_resp.status_code == 200
+    assert "swagger-ui" in docs_resp.content.decode("utf-8").lower()
+
+    redoc_resp = client.get("/api/redoc/")
+    assert redoc_resp.status_code == 200
+    assert "redoc" in redoc_resp.content.decode("utf-8").lower()

@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     # Third-party
     "rest_framework",
     "rest_framework_simplejwt",
+    "drf_spectacular",
     # Local apps
     "accounts",
     "gis",
@@ -204,6 +205,22 @@ REST_FRAMEWORK = {
         "rest_framework.authentication.SessionAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Geoportal AI API",
+    "DESCRIPTION": (
+        "REST API projektu Geoportal AI do zarządzania obszarami użytkownika (GeoJSON), "
+        "selekcjami przestrzennymi BDOT10k/PRG oraz asystentem czatu AI."
+    ),
+    "VERSION": "0.1.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
+    "SWAGGER_UI_SETTINGS": {
+        "deepLinking": True,
+        "persistAuthorization": True,
+    },
 }
 
 SIMPLE_JWT = {
@@ -247,7 +264,7 @@ def _resolve_ollama_base_url() -> str:
 # Konfiguracja LLM / MCP
 LLM_BACKEND = _get_env("LLM_BACKEND", "ollama")
 OLLAMA_BASE_URL = _resolve_ollama_base_url()
-OLLAMA_MODEL = _get_env("OLLAMA_MODEL", "bielik-4.5b-tools")
+OLLAMA_MODEL = _get_env("OLLAMA_MODEL", "qwen3:1.7b")
 OLLAMA_THINK = _env_ollama_think("OLLAMA_THINK", default=None)
 OLLAMA_TIMEOUT = float(_get_env("OLLAMA_TIMEOUT", "180"))
 OLLAMA_NUM_CTX = int(_get_env("OLLAMA_NUM_CTX", "8192"))

@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 # from django.contrib.auth.forms import UserCreationForm
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -25,6 +26,10 @@ class MeView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        summary="Profil zalogowanego użytkownika",
+        responses={200: UserSerializer},
+    )
     def get(self, request):
         """Zwraca dane profilu aktualnie uwierzytelnionego użytkownika.
 
@@ -33,6 +38,10 @@ class MeView(APIView):
         serializer = UserSerializer(request.user)
         return Response(serializer.data)
 
+    @extend_schema(
+        summary="Trwałe usunięcie konta użytkownika",
+        responses={204: None},
+    )
     def delete(self, request):
         """Wylogowuje i trwale usuwa konto zalogowanego użytkownika wraz z danymi.
 

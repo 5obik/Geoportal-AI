@@ -1,6 +1,7 @@
 import json
 from typing import Any
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from gis.models import AnalysisSelection, UserArea
@@ -12,6 +13,38 @@ from gis.services import (
 )
 
 
+@extend_schema_field(
+    {
+        "type": "object",
+        "required": ["type", "coordinates"],
+        "properties": {
+            "type": {"type": "string", "enum": ["Polygon"]},
+            "coordinates": {
+                "type": "array",
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {"type": "number"},
+                        "minItems": 2,
+                    },
+                },
+            },
+        },
+        "example": {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [21.038, 52.235],
+                    [21.053, 52.235],
+                    [21.053, 52.244],
+                    [21.038, 52.244],
+                    [21.038, 52.235],
+                ]
+            ],
+        },
+    }
+)
 class GeoJSONPolygonField(serializers.Field):
     """Pole DRF serializujące poligon GeoDjango do GeoJSON i walidujące dane wejściowe.
 
