@@ -22,7 +22,7 @@ flowchart LR
     UI["Leaflet + HTMX UI"]
     WMTS["Geoportal WMTS / OSM"]
     WEB["Django + DRF (backend/chat, gis, accounts)"]
-    LLM["Ollama (bielik-4.5b-tools, num_ctx=8192)"]
+    LLM["Ollama (qwen3:1.7b, num_ctx=8192)"]
     MCP["Serwer FastMCP (port 8001 / inprocess)"]
     DB[("PostgreSQL + PostGIS (BDOT10k, PRG, UserArea)")]
 
@@ -49,7 +49,7 @@ sequenceDiagram
     actor User as Użytkownik
     participant Map as Leaflet + HTMX
     participant App as Django (chat / gis / DRF)
-    participant AI as Ollama (bielik-4.5b-tools)
+    participant AI as Ollama (qwen3:1.7b)
     participant MCP as FastMCP Server
     participant DB as PostgreSQL + PostGIS
 
@@ -84,11 +84,11 @@ sequenceDiagram
 
 | Warstwa | Technologia i rola w repozytorium |
 | --- | --- |
-| Backend i API | Python 3.12, Django 5, GeoDjango, Django REST Framework + `simplejwt` ([backend/](backend/)) |
+| Backend i API | Python 3.12, Django 5, GeoDjango, Django REST Framework + `simplejwt` + `drf-spectacular` (OpenAPI 3 / Swagger / ReDoc) ([backend/](backend/)) |
 | Baza przestrzenna | PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4` w [compose.yaml](compose.yaml)) |
 | Interfejs webowy | Django Templates + HTMX ([backend/templates/](backend/templates/)) |
 | Interaktywna mapa | Leaflet + Leaflet.draw ([backend/static/js/map.js](backend/static/js/map.js)), domyślny podkład **Ortofotomapa WMTS (Geoportal/GUGiK)** + OpenStreetMap/CARTO |
-| AI / orkiestracja | **Pydantic AI** ([backend/chat/agent.py](backend/chat/agent.py)) z `OllamaProvider` + **Ollama** (`bielik-4.5b-tools` z [Modelfile.bielik](Modelfile.bielik), `num_ctx=8192`, `temperature=0`, `tool_calls`) |
+| AI / orkiestracja | **Pydantic AI** ([backend/chat/agent.py](backend/chat/agent.py)) z `OllamaProvider` + **Ollama** (`qwen3:1.7b`, `num_ctx=8192`, `temperature=0`, `tool_calls`, `thinking`) |
 | Narzędzia GIS dla AI | **FastMCP** (`streamable-http` na porcie `8001` + automatyczny fallback `inprocess`) ([mcp_server/](mcp_server/)) |
 | Źródła danych | BDOT10k dla Warszawy (`data/BDOT/`) + punkty adresowe PRG (`data/PRG_PunktyAdresowe_1465.shp`) |
 | Jakość i testy | **uv** (`pyproject.toml`, `uv.lock`), **Ruff** (lint + format), **pytest** / pytest-django |
@@ -98,10 +98,11 @@ sequenceDiagram
 
 - `backend/accounts/` — rejestracja, logowanie z 10-minutową sesją (`SESSION_COOKIE_AGE=600`), usuwanie konta wraz ze wszystkimi danymi (`CASCADE` i czyszczenie w DB) oraz JWT (`/api/accounts/`).
 - `backend/gis/` — modele przestrzenne dziedziczące po `OTObiektTopograficzny`, serwisy PostGIS ([services.py](backend/gis/services.py)), polecenia importu (`import_gpkg`, `import_prg`, `import_places`), proxy kafelków OSM i API DRF.
-- `backend/chat/` — konwersacje powiązane z obszarem użytkownika, agent **Pydantic AI** ([agent.py](backend/chat/agent.py)) z typowanymi narzędziami `@gis_agent.tool`, limitami `UsageLimits`, mechanizmem wymuszania wywołań narzędzi i audytem `ToolExecutionLog` oraz widoki HTMX.
+- `backend/chat/` — konwersacje powiązane z obszarem użytkownika, agent **Pydantic AI** ([agent.py](backend/chat/agent.py)) z typowanymi narzędziami `@gis_agent.tool`, limitami `UsageLimits`, selektywnym wymuszaniem narzędzi dla zapytań GIS przy swobodnej rozmowie na pytania ogólne, zoptymalizowanym promptem systemowym, audytem `ToolExecutionLog` oraz widokami HTMX (z bezpiecznym renderowaniem pogrubienia, kursywy i kodu w dymkach czatu).
 - `mcp_server/` — serwer FastMCP (`geoportal-gis`), walidacja nagłówków `X-MCP-Internal-Token` i `X-User-Id`, schematy Pydantic oraz definicje 5 narzędzi i zasobu `gis://layers`.
-- `docs/database_model.md` — dokumentacja modelu danych (diagram klas UML z `OT_ObiektTopograficzny` oraz diagram ER PostGIS).
-- `tests/` — testy jednostkowe i integracyjne (accounts, API GIS, MCP, orkiestrator czatu, helpery importu).
+- `docs/database_model.md` — dokumentacja modelu danych (diagram klas UML z `OT_ObiektTopograficzny`, diagram ER PostGIS oraz zrzut rzeczywistego schematu `public` w [docs/db_schema_public.png](docs/db_schema_public.png)).
+- `http/api.http` — kolekcja 22 gotowych wywołań REST API dla rozszerzenia REST Client (VS Code / Cursor).
+- `tests/` — testy jednostkowe i integracyjne (accounts, API GIS, MCP, OpenAPI/Swagger, orkiestrator czatu, helpery importu).
 
 ---
 
@@ -231,6 +232,7 @@ erDiagram
   - `/api/accounts/token/`, `/api/accounts/token/refresh/`, `/api/accounts/me/`
   - `/api/gis/areas/`, `/api/gis/selections/`, `/api/gis/selections/<id>/geojson/`
   - `/api/chat/send/`, `/api/chat/conversations/`
+  - `/api/docs/` (Swagger UI z autoryzacją JWT), `/api/redoc/` (ReDoc), `/api/schema/` (schemat OpenAPI 3; kolekcja zapytań także w [http/api.http](http/api.http))
 
 ---
 
@@ -251,17 +253,17 @@ SESSION_COOKIE_AGE=600
 USE_POSTGIS=true
 LLM_BACKEND=ollama
 OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=bielik-4.5b-tools
+OLLAMA_MODEL=qwen3:1.7b
 OLLAMA_NUM_CTX=8192
 OLLAMA_TIMEOUT=180
 MCP_MODE=auto
 MCP_SERVER_URL=http://localhost:8001/mcp
 ```
 
-Utwórz w Ollama model Bielik 4.5B v3.0 z obsługą narzędzi i większym oknem kontekstowym:
+Pobierz w Ollama model Qwen 3 1.7B obsługujący wywoływanie narzędzi (`tools`) oraz rozumowanie (`thinking`):
 
 ```bash
-ollama create bielik-4.5b-tools -f Modelfile.bielik
+ollama pull qwen3:1.7b
 ```
 
 ### 2. Uruchomienie przez Docker Compose
