@@ -379,6 +379,12 @@ erDiagram
     CHAT_CONVERSATION |o--o{ CHAT_TOOL_EXECUTION_LOG : "conversation_id"
 ```
 
+### Rzeczywisty diagram schematu `public` (PostgreSQL / PostGIS)
+
+Poniższy diagram wygenerowany bezpośrednio z bazy danych `geoportal` (schemat `public`) przedstawia wszystkie tabele domenowe (`gis_*`, `chat_*`), tabele uwierzytelniania i administracji Django (`auth_*`, `django_*`) oraz systemowe widoki/tabele metadanych przestrzennych PostGIS (`geometry_columns`, `geography_columns`, `spatial_ref_sys`):
+
+![Diagram ER schematu public bazy geoportal w PostgreSQL/PostGIS](db_schema_public.png)
+
 ---
 
 ## 4. Zakres wdrożenia: MVP vs Po MVP
